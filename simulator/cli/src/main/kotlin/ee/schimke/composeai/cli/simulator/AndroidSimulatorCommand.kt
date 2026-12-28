@@ -269,7 +269,11 @@ class AndroidSimulatorCommand(
     }
     val backend =
       if (desktopApp is AgloseDesktop.Launch.Simulator) AgloseLaunch.Simulator()
-      else AgloseLaunch.of(AgloseScenario.withState(args, scenario?.state.orEmpty()))
+      else
+        AgloseLaunch.of(
+          AgloseScenario.withState(args, scenario?.state.orEmpty()),
+          scenario = { scenario?.let(AgloseScenario::needsSimulator) },
+        )
     when (val launch = backend) {
       is AgloseLaunch.Aglose -> {
         if (args.flagValue("--scenario") == null) {
@@ -5178,13 +5182,15 @@ class AndroidSimulatorCommand(
                               composites it into screenshots; the app's simulator keeps
                               the bar's window (its inset, swipe and node) but not its
                               icons. Needs the world.
-        --backend aglose      Experimental: run the app on aglose's apksim, not Robolectric (Linux;
-                              its build, about 420 MB, is downloaded once). It takes the display,
-                              --form-factor, --window, --control and --project options among
-                              others, and refuses those it has no answer to. With --desktop a
-                              phone app has the same window, sandbox and kept data there.
-                              ANDROID_SIMULATOR_BACKEND=aglose makes it the default for the
-                              launches it can run; --backend robolectric is then this simulator.
+        --backend <engine>    What the app runs on: aglose (apksim) or robolectric. The default on
+                              Linux is apksim, whose build, about 420 MB, is downloaded once. It
+                              takes the display, --form-factor, --window, --control and --project
+                              options among others. A launch with an option or a scenario step it
+                              has no answer to runs on Robolectric and says so; with --backend
+                              aglose it is refused. Elsewhere the default is robolectric.
+                              ANDROID_SIMULATOR_BACKEND sets another default. With
+                              --desktop the default is robolectric too, and aglose gives a phone
+                              app the same window, sandbox and kept data.
         --backend adb         Experimental: install and run the app on a device that adb reaches
                               (Waydroid, an emulator, a phone), driven over adb. It takes
                               --serial <serial> (needed with several devices), --fresh (clear the
