@@ -52,6 +52,8 @@ internal class AgloseDesktop private constructor(private val options: Options) {
     val hostApproval: String? = null,
     /** `--control stdio`: an agent has the session too. */
     val control: Boolean = false,
+    /** The shell plays the app's sound: `--audio host`, the default. */
+    val sound: Boolean = true,
     val verbose: Boolean = false,
   ) {
     val apk: File
@@ -158,6 +160,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
             }
           },
         hostApproval = options.hostApproval,
+        sound = options.sound,
       )
 
     val bridgeArgs = buildList {
@@ -305,6 +308,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
         "--allow-host-ports",
         "--host-approval",
         "--control",
+        AgloseAudio.FLAG,
       )
     private val FLAGS = setOf(FLAG, "--no-profile", "--no-sandbox")
 
@@ -389,6 +393,10 @@ internal class AgloseDesktop private constructor(private val options: Options) {
           .toSet()
 
       val rest = ownOptionsOut(args)
+      val sound = args.flagValue(AgloseAudio.FLAG) ?: AgloseAudio.HOST
+      if (sound !in AgloseAudio.MODES) {
+        return unable("${AgloseAudio.FLAG} is ${AgloseAudio.MODES.joinToString()}, not $sound")
+      }
       val sized = sized(rest, DesktopLaunch.dpi(hostScale()))
       val bridgeArgs =
         when (val made = launch(sized + listOf("--control", "stdio", "--headless"))) {
@@ -426,7 +434,10 @@ internal class AgloseDesktop private constructor(private val options: Options) {
       val options =
         Options(
           // The bridge runs in another folder.
-          bridgeArgs = absolute(bridgeArgs),
+          bridgeArgs =
+            absolute(bridgeArgs) +
+              // In the sandbox it has no speakers: it hands the samples to the shell.
+              listOf(AgloseAudio.FLAG, if (sound == AgloseAudio.HOST) AgloseAudio.SHELL else sound),
           packageName = pkg,
           profile = profile,
           links = links,
@@ -436,6 +447,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
           allowHostPorts = ports,
           hostApproval = approval,
           control = control != null,
+          sound = sound == AgloseAudio.HOST,
           verbose = "--verbose" in args || "-v" in args,
         )
       if (options.sandbox !in Sandbox.MODES) {
