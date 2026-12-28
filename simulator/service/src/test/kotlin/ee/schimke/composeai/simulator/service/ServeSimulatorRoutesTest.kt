@@ -2191,10 +2191,9 @@ val ServeSimulatorRoutesTest by testSuite {
         }
       }
 
-      test("watching takes a sign-in, and does not keep the session going") {
+      test("the link alone is enough to watch, and watching does not keep the session going") {
         start()
         registerPair()
-        signedIn = "github:octocat"
         val started = startSession("phone").second
         awaitLive(started)
         val token = watchLink(started)
@@ -2203,34 +2202,26 @@ val ServeSimulatorRoutesTest by testSuite {
         toWatcher.await("a frame") { it.text("type") == "frame" }
         assertEquals(0, session.sockets.get())
         assertNotNull(session.detachedSinceMillis)
+        val (page, toPage) = socket(started, started.text("secret")!!)
+        toPage.await("somebody watching") {
+          it.text("type") == "watchers" &&
+            it.text("anonymous") == "1" &&
+            it["watchers"]!!.jsonArray.isEmpty()
+        }
+        page.cancel()
         simulator!!.sessions.close(session.id)
         assertEquals(
           "simulator_session_ended",
           toWatcher.await("the end") { it.text("type") == "ended" }.text("code"),
         )
         watch.cancel()
-
-        signedIn = null
-        // Nobody could open a link here, so none is made.
-        val other = startSession("phone").second
-        val owner = mapOf(SIMULATOR_SECRET_HEADER to other.text("secret")!!)
-        assertEquals(409, call(other.text("statusPath") + "/watch", "POST", headers = owner).first)
-        // And one made before is no use to somebody signed out.
-        signedIn = "github:octocat"
-        val made = watchLink(other)
-        signedIn = null
-        val (out, toOut) = watcher(other, made)
-        assertEquals("simulator_sign_in_required", toOut.await("no") { true }.text("code"))
-        out.cancel()
       }
 
-      test("the watch page asks a signed-out visitor to sign in and come back") {
+      test("the watch page asks nobody to sign in") {
         start(signIn = SimulatorSignIn("/auth/github/start", "/auth/github/logout"))
         val (code, out) = call("/watch")
         assertEquals(200, code)
-        assertContains(out, "/auth/github/start?return=%2Fwatch")
-        signedIn = "github:octocat"
-        assertFalse("/auth/github/start" in call("/watch").second)
+        assertFalse("/auth/github/start" in out)
       }
 
       test(
