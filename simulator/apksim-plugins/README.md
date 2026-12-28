@@ -28,5 +28,6 @@ bump `apksimPluginApi`.
 | [`app-data`](app-data/README.md) | What the app keeps (databases, preferences, DataStores) and what its content providers answer |
 | [`host`](host/README.md) | Links, shares, file pickers and the clipboard, for the desktop window |
 | [`wear-renderers`](wear-renderers/README.md) | The simulator's own renderers for Wear tiles and widgets. Not in the distribution yet |
+| [`watch-face-push`](watch-face-push/README.md) | Watch Face Push: the watch faces that an app installs |
 
 Each but `host` has a `check.sh`, which drives a real app on apksim. `apksim-plugins.yml` runs them in CI.
