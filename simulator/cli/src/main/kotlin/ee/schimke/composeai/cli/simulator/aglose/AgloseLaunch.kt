@@ -7,6 +7,7 @@ import ee.schimke.composeai.cli.simulator.ManifestSignals
 import ee.schimke.composeai.cli.simulator.NamedSnapshots
 import ee.schimke.composeai.cli.simulator.device.Jdwp
 import ee.schimke.composeai.cli.simulator.flagValuesAll
+import ee.schimke.composeai.simulator.launch.BionicRuntime
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipFile
@@ -63,11 +64,29 @@ internal sealed interface AgloseLaunch {
     fun isDefault(os: String = System.getProperty("os.name")): Boolean =
       os.equals("Linux", true) || os.startsWith("Mac")
 
+    /**
+     * Whether apksim is this host's default backend: [isDefault] on an OS with a build, except on
+     * an Android bionic host (Termux), where the Linux build (glibc) cannot run.
+     */
+    fun isDefaultOnHost(
+      os: String = System.getProperty("os.name"),
+      osArch: String = System.getProperty("os.arch").orEmpty(),
+      vendor: String = System.getProperty("java.vendor").orEmpty(),
+      hasAndroidLinker: Boolean = File("/system/bin/linker64").exists(),
+    ): Boolean =
+      isDefault(os) && !BionicRuntime.isAndroidBionicHost(os, osArch, vendor, hasAndroidLinker)
+
     fun of(
       args: List<String>,
       env: (String) -> String? = System::getenv,
       unavailable: () -> String? = {
-        if (env(AgloseBridge.LAUNCHER_ENV).isNullOrBlank()) AgloseInstall().unavailable() else null
+        if (env(AgloseBridge.LAUNCHER_ENV).isNullOrBlank()) {
+          if (BionicRuntime.isAndroidBionicHost()) {
+            "apksim's Linux build needs glibc, which Android bionic (Termux) has not; use --backend robolectric"
+          } else {
+            AgloseInstall().unavailable()
+          }
+        } else null
       },
       formFactorOf: (File) -> ApkFormFactor = { ApkFormFactor.detect(it) },
       isFormatFace: (File) -> Boolean = { it.isFile && ApkFormFactor.inspect(it).isWffWatchFace },
@@ -97,7 +116,7 @@ internal sealed interface AgloseLaunch {
       install: () -> String? = { install(env) },
       /** Why its scenario cannot run on apksim, for a launch that did not ask for it by name. */
       scenario: () -> String? = { null },
-      byDefault: () -> Boolean = { isDefault() },
+      byDefault: () -> Boolean = { isDefaultOnHost() },
     ): AgloseLaunch {
       // `<device>=<backend>` is one device's of a launch with several (LaunchTopology).
       val named = args.flagValuesAll(FLAG).filter { '=' !in it }

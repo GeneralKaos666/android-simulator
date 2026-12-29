@@ -122,9 +122,9 @@ public sealed class AppSimulatorNetwork {
  * Runs every child JVM of an [AppSimulatorHost] — each APK's converter and each simulator — in
  * [sandbox], as `android-simulator --desktop` runs its app: the system's software read-only, the
  * simulator's jars, the APK and its converted classes read-only at their own paths, one directory
- * of its own writable (its home and temporary directory, under [workDir]), and nothing else of the
- * machine. A converter writes only its cache entry and has no network; a simulator's network is
- * [network].
+ * of its own writable (its home and temporary directory, under [workDir] or a short temporary root
+ * for its Unix sockets), and nothing else of the machine. A converter writes only its cache entry
+ * and has no network; a simulator's network is [network].
  *
  * Robolectric is not a sandbox: an APK's code is ordinary JVM bytecode. A host that runs APKs it
  * did not build passes one of these, and checks [unavailableReason] before it offers to.
@@ -137,7 +137,10 @@ public sealed class AppSimulatorNetwork {
  */
 public class AppSimulatorSandbox(
   public val sandbox: Sandbox,
-  /** Where each sandboxed JVM's own writable directory is made, and deleted when it ends. */
+  /**
+   * Where each sandboxed JVM's writable directory is made (unless a shorter temporary root fits),
+   * and deleted when it ends.
+   */
   public val workDir: File,
   public val network: AppSimulatorNetwork = AppSimulatorNetwork.None,
   /**
@@ -206,10 +209,8 @@ public class AppSimulatorSandbox(
   internal fun pooledSimulator(): Jail = Jail(this, pooled = true)
 
   internal class Jail(private val owner: AppSimulatorSandbox, pooled: Boolean = false) : Closeable {
-    val dir: File =
-      owner.workDir.absoluteFile.also(File::mkdirs).let {
-        Files.createTempDirectory(it.toPath(), "sim-").toFile()
-      }
+    // A short path even under a long work directory: the proxy's Unix socket lives in it.
+    val dir: File = TempDirs.create("sim-", owner.workDir, socketName = "proxy.sock")
     internal val home = File(dir, "home").also(File::mkdirs)
     internal val tmp = File(dir, "tmp").also(File::mkdirs)
 

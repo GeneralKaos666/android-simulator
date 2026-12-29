@@ -10,7 +10,6 @@ import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -151,8 +150,9 @@ val AppSimulatorAdbTest by testSuite {
 }
 
 private class AppSimulatorAdbFixture {
-  // Short: a Unix socket's path is at most about 108 bytes.
-  val root: File = Files.createTempDirectory(Path.of("/tmp"), "adb").toFile()
+  // Short: a Unix socket's path is at most about 108 bytes. The system temporary directory is
+  // the shortest writable one on Termux, where `/tmp` is not writable.
+  val root: File = Files.createTempDirectory("adb").toFile()
 
   fun cleanUp() {
     root.deleteRecursively()

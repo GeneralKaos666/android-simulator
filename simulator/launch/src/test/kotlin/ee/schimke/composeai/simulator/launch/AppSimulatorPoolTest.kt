@@ -185,11 +185,27 @@ val AppSimulatorPoolTest by testSuite {
 
         val jar = tmp.newFile("classes.jar").apply { writeText("classes") }
         val linked = SlotFiles.link(jar, File(slot, "classes.jar"))
-        assertEquals(
-          Files.getAttribute(jar.toPath(), "unix:ino"),
-          Files.getAttribute(linked.toPath(), "unix:ino"),
-          "a hard link on one file system",
-        )
+        val hardLinksSupported =
+          try {
+            val probe = tmp.newFile("probe").toPath()
+            val probeLink = tmp.newFile("probe-link").toPath()
+            Files.delete(probeLink)
+            Files.createLink(probeLink, probe)
+            true
+          } catch (_: java.io.IOException) {
+            false
+          } catch (_: UnsupportedOperationException) {
+            false
+          }
+        if (hardLinksSupported) {
+          assertEquals(
+            Files.getAttribute(jar.toPath(), "unix:ino"),
+            Files.getAttribute(linked.toPath(), "unix:ino"),
+            "a hard link on one file system",
+          )
+        } else {
+          assertEquals("classes", linked.readText(), "copied where links are not allowed")
+        }
 
         val apks = tmp.newFolder("apks")
         Files.createSymbolicLink(

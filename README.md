@@ -156,6 +156,10 @@ Requires JDK 17+ for Gradle and an Android SDK platform (`ANDROID_HOME` with `pl
 ./gradlew check :simulator-cli:installDist
 ```
 
+On Termux native (Android bionic, no proot) the wrapper uses Termux's `aapt2` and installed JDKs
+automatically, and the distribution carries bionic Robolectric native runtimes for SDK 36 and 37
+(`lib-robolectric-bionic/`). There a launch that names no `--backend` runs on Robolectric.
+
 ## License
 
 Apache License, Version 2.0: see [`LICENSE`](LICENSE). The `host-natives/` libraries carry their

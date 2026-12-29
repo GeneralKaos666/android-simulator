@@ -159,7 +159,7 @@ val LocalShareTest by testSuite {
 }
 
 private class LocalShareFixture {
-  val tmp = TemporaryFolder(java.io.File("/tmp").takeIf { it.isDirectory }).apply { create() }
+  val tmp = TemporaryFolder().apply { create() }
 
   val pid = ProcessHandle.current().pid()
 

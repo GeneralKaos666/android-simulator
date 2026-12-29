@@ -35,6 +35,7 @@ import ee.schimke.composeai.simulator.launch.AndroidNames
 import ee.schimke.composeai.simulator.launch.ApkConversionCache
 import ee.schimke.composeai.simulator.launch.ApkConverter
 import ee.schimke.composeai.simulator.launch.BionicLibraries
+import ee.schimke.composeai.simulator.launch.BionicRuntime
 import ee.schimke.composeai.simulator.launch.DataLayerHub
 import ee.schimke.composeai.simulator.launch.ElfLoader
 import ee.schimke.composeai.simulator.launch.FileFacts
@@ -1880,6 +1881,15 @@ class AndroidSimulatorCommand(
       val apkStamp =
         "${launch.apk.absolutePath}:${launch.apk.length()}:${launch.apk.lastModified()}"
       val natives = hostNatives.computeIfAbsent(apkStamp) { hostNatives(launch.apk, options) }
+      val bionicRuntime =
+        BionicRuntime.forSdk(
+            BionicRuntime.jars(home = null).ifEmpty {
+              SimulatorRuntimeSupport.locateSidecarJars(BionicRuntime.SIDECAR)
+            },
+            options.sdk,
+          )
+          ?.let { mapOf(BionicRuntime.PROPERTY to it.absolutePath) }
+          .orEmpty()
       val compiledDirs =
         if (options.wffApks.isNotEmpty()) emptyList()
         else {
@@ -1921,7 +1931,7 @@ class AndroidSimulatorCommand(
           java = java.binary,
           classpath = launchClasspath,
           robolectricJvmArgs = SimulatorRuntimeSupport.robolectricJvmArgs(),
-          properties = robolectricProperties,
+          properties = robolectricProperties + bionicRuntime,
           maxHeap = options.maxHeap,
           sdk = options.sdk,
         )
@@ -1937,6 +1947,7 @@ class AndroidSimulatorCommand(
             properties =
               natives.properties +
                 dwfProperties +
+                bionicRuntime +
                 extraWffProp +
                 hotSwapProperties +
                 options.properties +

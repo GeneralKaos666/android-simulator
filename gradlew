@@ -202,6 +202,46 @@ fi
 # Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
 DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
 
+# Termux native (Android bionic): AGP's Maven aapt2 binaries are glibc and cannot run here.
+# Pass Termux's own aapt2 as a Gradle property unless the caller already named one.
+case "${PREFIX:-}" in
+    *com.termux*) termux=true ;;
+    *) termux=false ;;
+esac
+if [ -n "${TERMUX_VERSION:-}" ]; then
+    termux=true
+fi
+if [ "$termux" = true ]; then
+    aapt2_override=${AAPT2_OVERRIDE:-${PREFIX:-}/bin/aapt2}
+    if [ -x "$aapt2_override" ]; then
+        skip_aapt2=false
+        for arg do
+            case "$arg" in
+                -Pandroid.aapt2FromMavenOverride | -Pandroid.aapt2FromMavenOverride=*)
+                    skip_aapt2=true ;;
+            esac
+        done
+        if [ "$skip_aapt2" = false ]; then
+            set -- "-Pandroid.aapt2FromMavenOverride=$aapt2_override" "$@"
+        fi
+    fi
+    if [ -d "${PREFIX:-}/lib/jvm" ]; then
+        jdk_paths=""
+        for dir in "${PREFIX:-}"/lib/jvm/java-*; do
+            if [ -x "$dir/bin/java" ]; then
+                if [ -z "$jdk_paths" ]; then
+                    jdk_paths=$dir
+                else
+                    jdk_paths="$jdk_paths,$dir"
+                fi
+            fi
+        done
+        if [ -n "$jdk_paths" ]; then
+            set -- "-Dorg.gradle.java.installations.paths=$jdk_paths" "$@"
+        fi
+    fi
+fi
+
 # Collect all arguments for the java command:
 #   * DEFAULT_JVM_OPTS, JAVA_OPTS, and optsEnvironmentVar are not allowed to contain shell fragments,
 #     and any embedded shellness will be escaped.

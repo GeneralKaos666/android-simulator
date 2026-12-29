@@ -5,6 +5,7 @@ import ee.schimke.composeai.simulator.launch.ApkConversionCache
 import ee.schimke.composeai.simulator.launch.SimulatorJvm
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -192,8 +193,12 @@ val LaunchCommandTest by testSuite {
     fixture { root ->
       val platform = root.child("android-36/android.jar", "platform")
       val host = File(root, "simulator-host.jar")
-      fun writeHost(converter: String, other: String) =
-        java.util.zip.ZipOutputStream(host.outputStream()).use { zip ->
+      fun writeHost(converter: String, other: String) {
+        // Replace the file rather than rewriting it in place: a build writes a new jar, and a
+        // same-size in-place rewrite within the file system's timestamp granularity keeps its
+        // size and modification time.
+        val temp = File(root, "simulator-host.jar.tmp")
+        java.util.zip.ZipOutputStream(temp.outputStream()).use { zip ->
           for ((name, text) in
             listOf(
               "${ApkConversionCache.CONVERTER_CLASSES}.class" to converter,
@@ -205,6 +210,8 @@ val LaunchCommandTest by testSuite {
             zip.closeEntry()
           }
         }
+        Files.move(temp.toPath(), host.toPath(), StandardCopyOption.REPLACE_EXISTING)
+      }
       val dex2jar = root.child("dex-tools.jar", "d2j")
       writeHost("converter v1", "navigator v1")
       val before = ApkConversionCache.converterStamp(listOf(host, dex2jar), platform)

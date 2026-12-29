@@ -871,6 +871,13 @@ internal class EmulatorConsole(
           Files.createLink(tokenFile.toPath(), tmp)
         } catch (_: FileAlreadyExistsException) {
           // Another process won the race; keep its token file.
+        } catch (_: IOException) {
+          // Hard links are not allowed on every host (Android SELinux denies them): rename instead.
+          try {
+            Files.move(tmp, tokenFile.toPath())
+          } catch (_: FileAlreadyExistsException) {
+            // Another process won the race; keep its token file.
+          }
         } catch (_: UnsupportedOperationException) {
           try {
             Files.move(tmp, tokenFile.toPath())

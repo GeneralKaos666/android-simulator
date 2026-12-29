@@ -28,7 +28,12 @@ class ComposeAiJvmConventionsPlugin : Plugin<Project> {
         add("testRuntimeOnly", library("junit-vintage-engine"))
         add("testRuntimeOnly", library("junit-platform-launcher"))
       }
-      project.tasks.named<Test>("test") { useJUnitPlatform() }
+      project.tasks.named<Test>("test") {
+        useJUnitPlatform()
+        // A stale DISPLAY (common in Termux and headless servers) must not make every AWT-based
+        // test fail to connect to an X server. Tests that draw real windows set this to false.
+        systemProperty("java.awt.headless", "true")
+      }
       // test-only: end
     }
   }

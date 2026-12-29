@@ -141,7 +141,11 @@ internal object AvdFiles {
       os.contains("win") ->
         File(env["LOCALAPPDATA"] ?: "$home\\AppData\\Local", "Temp\\avd\\running")
       !env["XDG_RUNTIME_DIR"].isNullOrBlank() -> File(env["XDG_RUNTIME_DIR"], "avd/running")
-      else -> File("/tmp/android-${System.getProperty("user.name")}/avd/running")
+      else ->
+        File(
+          System.getProperty("java.io.tmpdir") ?: "/tmp",
+          "android-${System.getProperty("user.name")}/avd/running",
+        )
     }
   }
 

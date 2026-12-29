@@ -10,7 +10,6 @@ import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
-import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
@@ -151,6 +150,11 @@ public object AppSimulatorAdb {
               } ?: emptyMap()) +
               (host.fonts?.let { mapOf(GoogleFonts.PROPERTY to it.dir.absolutePath) }
                 ?: emptyMap()) +
+              BionicRuntime.forSdk(environment.bionicRuntimeJars, sdk)
+                ?.let {
+                  mapOf(BionicRuntime.PROPERTY to it.absolutePath)
+                }
+                .orEmpty() +
               launch.properties,
         )
       val jailed =
@@ -165,7 +169,7 @@ public object AppSimulatorAdb {
               depsDir,
               mavenDir,
               nativesDir,
-            ) + AppSimulatorLauncher.fontReads(host),
+            ) + environment.bionicRuntimeJars + AppSimulatorLauncher.fontReads(host),
           sockets = setOf(tunnel.socket),
         )
       val process = host.processBuilder(jailed).redirectError(ProcessBuilder.Redirect.PIPE).start()
@@ -238,18 +242,16 @@ public object AppSimulatorAdb {
 }
 
 /**
- * The host's end of a jailed device's adb: a Unix socket in a directory of its own, beside the
- * jails under [workDir] and written by none of them, and the connections the device has made to it
- * that nobody has taken yet.
+ * The host's end of a jailed device's adb: a Unix socket in a directory of its own, under a short
+ * temporary root (or [workDir]) and written by none of the jails, and the connections the device
+ * has made to it that nobody has taken yet.
  *
  * What connects is whatever runs in the jail, the app included: a taken connection is that device's
  * word and nothing more, and [MAX_SPARES] bounds how many wait.
  */
 internal class AdbTunnel(workDir: File) : Closeable {
-  private val dir: File =
-    workDir.absoluteFile.also(File::mkdirs).let {
-      Files.createTempDirectory(it.toPath(), "a-").toFile()
-    }
+  // A short path even under a long work directory: the adb socket lives in it.
+  private val dir: File = TempDirs.create("a-", workDir, socketName = "adb.sock")
   val socket: File = File(dir, "adb.sock")
   private val spares = LinkedBlockingQueue<SocketChannel>(MAX_SPARES)
   private val server: ServerSocketChannel

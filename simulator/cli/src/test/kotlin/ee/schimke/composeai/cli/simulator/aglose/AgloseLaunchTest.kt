@@ -188,10 +188,20 @@ val AgloseLaunchTest by testSuite {
         assertEquals(AgloseLaunch.Simulator(), of("a.apk", "--backend", "robolectric"))
       }
 
-      test("apksim is the default on Linux and Macs") {
+      test("apksim is the default on Linux and Macs, but not on an Android bionic host") {
         assertEquals(
           listOf(true, true, false),
           listOf("Linux", "Mac OS X", "Windows 11").map(AgloseLaunch::isDefault),
+        )
+        assertTrue(AgloseLaunch.isDefaultOnHost("Linux", "x86_64", "Eclipse Adoptium", false))
+        assertTrue(AgloseLaunch.isDefaultOnHost("Mac OS X", "aarch64", "Eclipse Adoptium", false))
+        assertEquals(
+          false,
+          AgloseLaunch.isDefaultOnHost("Linux", "aarch64", "Termux", false),
+        )
+        assertEquals(
+          false,
+          AgloseLaunch.isDefaultOnHost("Linux", "aarch64", "Eclipse Adoptium", true),
         )
       }
 
