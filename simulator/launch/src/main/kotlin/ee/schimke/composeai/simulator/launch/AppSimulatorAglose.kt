@@ -2,6 +2,8 @@ package ee.schimke.composeai.simulator.launch
 
 import java.io.File
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * One app on one device run by [aglose's apksim](https://github.com/aglose/apksim), in a jail:
@@ -36,6 +38,9 @@ public object AppSimulatorAglose {
   public val SETS: Map<String, Set<String>> =
     mapOf(
       "battery" to setOf("level", "plugged", "charging", "powerSave"),
+      "bluetooth" to
+        setOf("op", "address", "name", "profiles", "uuids", "rfcomm", "battery", "level") +
+          setOf("socket", "value"),
       "clipboard" to setOf("text"),
       "fontScale" to setOf("value"),
       "genai" to
@@ -55,8 +60,24 @@ public object AppSimulatorAglose {
   public fun lacks(command: String, arguments: JsonObject): String? {
     val takes = SETS[command] ?: return "`$command`"
     val others = arguments.keys - takes
-    return if (others.isEmpty()) null else "`${others.min()}` in `$command`"
+    if (others.isNotEmpty()) return "`${others.min()}` in `$command`"
+    val (argument, values) = VALUES[command] ?: return null
+    val value = (arguments[argument] as? JsonPrimitive)?.contentOrNull ?: return null
+    if (value !in values) return "`$value` in `$command`"
+    val slowed = arguments.keys.firstOrNull { it == "latencyMs" || it == "kbps" }
+    return if (value == "offline" && slowed != null) "`$slowed` of an offline `$command`" else null
   }
+
+  /** The argument of a command that apksim takes only these values of. */
+  private val VALUES: Map<String, Pair<String, Set<String>>> =
+    mapOf(
+      // A connected device, not a BLE peripheral.
+      "bluetooth" to
+        ("op" to
+          setOf("status", "enable", "disable", "connect", "disconnect", "remove", "battery") +
+            setOf("rfcomm", "rfcommClose")),
+      "network" to ("mode" to NETWORKS),
+    )
 
   /** The bridge's own heap: it relays, and reads the app's log and its traffic. */
   private const val BRIDGE_HEAP = "192m"

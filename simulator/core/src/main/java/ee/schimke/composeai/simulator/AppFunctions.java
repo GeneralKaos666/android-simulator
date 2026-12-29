@@ -60,15 +60,15 @@ public final class AppFunctions {
             reply.send(failure(1000, "App Functions need the platform's AppFunctionService: --sdk 36"));
             return;
           }
+          String function = body.getString("function");
           ComponentName component;
           try {
-            component = service(app, app.getPackageName());
+            component = service(app, app.getPackageName(), function);
           } catch (IllegalStateException e) {
             // AppFunctionException.ERROR_FUNCTION_NOT_FOUND.
             reply.send(failure(1003, e.getMessage()));
             return;
           }
-          String function = body.getString("function");
           Api36.execute(
               Navigator.serviceFor(component),
               app.getPackageName(),
@@ -89,6 +89,23 @@ public final class AppFunctions {
       }
     }
     throw new IllegalStateException(pkg + " declares no " + SERVICE_ACTION);
+  }
+
+  /** The app's own service that has [function], of those that declare one; the first for another. */
+  public static ComponentName service(Application app, String pkg, String function) {
+    AppFunctionMetadata.Function declared = metadata(app).function(function);
+    ComponentName owner = null;
+    if (declared != null) {
+      Intent intent = new Intent(SERVICE_ACTION).setPackage(pkg);
+      List<ComponentName> services = new ArrayList<>();
+      for (ResolveInfo info : app.getPackageManager().queryIntentServices(intent, 0)) {
+        if (info.serviceInfo != null) {
+          services.add(new ComponentName(info.serviceInfo.packageName, info.serviceInfo.name));
+        }
+      }
+      owner = servicesByAsset(app, services).get(declared.asset);
+    }
+    return owner == null ? service(app, pkg) : owner;
   }
 
   /** Whether the app's manifest asks for [permission]. */
@@ -123,7 +140,7 @@ public final class AppFunctions {
   JSONObject command(JSONObject c) throws Exception {
     List<ComponentName> services = services();
     AppFunctionMetadata metadata = metadata(app);
-    Map<String, ComponentName> byAsset = servicesByAsset(services);
+    Map<String, ComponentName> byAsset = servicesByAsset(app, services);
     if (!c.has("execute")) {
       JSONArray list = new JSONArray();
       for (ComponentName service : services) {
@@ -260,7 +277,8 @@ public final class AppFunctions {
    * android:name="android.app.appfunctions.v2">} (or the legacy {@code android.app.appfunctions}),
    * where the package manager has properties.
    */
-  private Map<String, ComponentName> servicesByAsset(List<ComponentName> services) {
+  private static Map<String, ComponentName> servicesByAsset(
+      Application app, List<ComponentName> services) {
     Map<String, ComponentName> out = new HashMap<>();
     for (ComponentName service : services) {
       for (String name : SERVICE_PROPERTIES) {
