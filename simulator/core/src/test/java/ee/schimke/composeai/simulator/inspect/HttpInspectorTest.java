@@ -64,6 +64,15 @@ public class HttpInspectorTest {
             out.write(body);
           }
         });
+    server.createContext(
+        "/refused",
+        ex -> {
+          byte[] body = "{\"errors\":[\n  \"no kid claim\"]}".getBytes(StandardCharsets.UTF_8);
+          ex.sendResponseHeaders(401, body.length);
+          try (OutputStream out = ex.getResponseBody()) {
+            out.write(body);
+          }
+        });
     server.createContext("/drop", ex -> ex.close());
     server.createContext(
         "/gzip",
@@ -140,6 +149,64 @@ public class HttpInspectorTest {
     call("record", false);
     call("clear");
     streamRelease = new CountDownLatch(1);
+  }
+
+  @Test
+  public void aRefusedSimulatedSignInIsLoggedWithTheServersReason() throws Exception {
+    String token = RefusedSignInTest.EMULATOR_TOKEN;
+    String body = "{\"errors\":[\n  \"no kid claim\"]}";
+    for (boolean recording : new boolean[] {false, true}) {
+      call("record", recording);
+      List<?> refused = (List<?>) call("getAuthorized", base + "/refused?q=1", "Bearer " + token);
+
+      assertEquals("the app still reads the body", body, refused.get(0));
+      assertEquals(2, refused.size());
+      String line = (String) refused.get(1);
+      assertTrue(line, line.startsWith("GET " + base + "/refused answered 401 "));
+      assertTrue(line, line.endsWith("It said: {\"errors\":[ \"no kid claim\"]}"));
+      assertFalse(line, line.contains(token));
+    }
+    assertEquals(1, ((List<?>) call("getAuthorized", base + "/refused", "Bearer app")).size());
+    assertEquals(1, ((List<?>) call("getAuthorized", base + "/json", "Bearer " + token)).size());
+  }
+
+  /** A server may say how long a refusal is, and send it later or never. */
+  @Test
+  public void aRefusalIsLoggedWithoutWaitingForItsBody() throws Exception {
+    try (ServerSocket late = new ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+      Thread serving =
+          new Thread(
+              () -> {
+                try (Socket socket = late.accept()) {
+                  socket.getInputStream().read(new byte[8192]);
+                  socket
+                      .getOutputStream()
+                      .write(
+                          "HTTP/1.1 401 Unauthorized\r\nContent-Length: 20\r\n\r\n"
+                              .getBytes(StandardCharsets.US_ASCII));
+                  streamRelease.await(20, TimeUnit.SECONDS);
+                } catch (IOException | InterruptedException e) {
+                  // Closed by the client.
+                }
+              },
+              "late-server");
+      serving.setDaemon(true);
+      serving.start();
+
+      List<?> closed =
+          (List<?>)
+              call(
+                  "closeUnread",
+                  "http://127.0.0.1:" + late.getLocalPort() + "/late",
+                  "Bearer " + RefusedSignInTest.EMULATOR_TOKEN);
+      streamRelease.countDown();
+
+      assertTrue("waited " + closed.get(0) + " ms for the body", (Long) closed.get(0) < 5_000);
+      assertEquals(2, closed.size());
+      String line = (String) closed.get(1);
+      assertTrue(line, line.contains("/late answered 401 "));
+      assertFalse(line, line.contains("It said"));
+    }
   }
 
   @Test
