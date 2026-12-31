@@ -15,7 +15,8 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
   // Before anything prints: the simulator's lines are UTF-8, and so must be what passes them on.
   Utf8Stdio.install()
-  // Before any AWT class loads: Java reads its UI scale once.
+  // Before any AWT class loads: Java reads its UI scale and headless state once.
+  ee.schimke.composeai.cli.simulator.desktop.DisplayEnvironment.prepare()
   ee.schimke.composeai.cli.simulator.desktop.HostUiScale.configure()
   val list = args.toList()
   // A bare android-simulator:// link: the web viewer's "Continue on desktop".

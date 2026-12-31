@@ -172,13 +172,19 @@ public object HostNatives {
   public const val INTEL_MAC_UNSUPPORTED: String =
     "Intel Macs are not supported; android-simulator runs on Apple silicon Macs, Linux and Windows"
 
+  internal const val ANDROID_BIONIC_UNSUPPORTED: String =
+    "Android bionic/Termux hosts have no host builds of APK native libraries; only Robolectric's " +
+      "bionic runtime runs there"
+
   private fun isMac(os: String) = os.contains("mac") || os.contains("darwin")
 
   public fun currentPlatformToken(): String? =
-    platformToken(System.getProperty("os.name") ?: "", System.getProperty("os.arch") ?: "")
+    if (BionicRuntime.isAndroidBionicHost()) null
+    else platformToken(System.getProperty("os.name") ?: "", System.getProperty("os.arch") ?: "")
 
   public fun currentUnsupportedHost(): String? =
-    unsupportedHost(System.getProperty("os.name") ?: "", System.getProperty("os.arch") ?: "")
+    if (BionicRuntime.isAndroidBionicHost()) ANDROID_BIONIC_UNSUPPORTED
+    else unsupportedHost(System.getProperty("os.name") ?: "", System.getProperty("os.arch") ?: "")
 
   /** `System.mapLibraryName` for [platform]: what the app's `loadLibrary(name)` looks for. */
   public fun fileName(library: String, platform: String): String =

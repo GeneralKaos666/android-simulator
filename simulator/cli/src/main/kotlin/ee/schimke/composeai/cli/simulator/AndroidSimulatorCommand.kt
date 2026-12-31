@@ -21,6 +21,7 @@ import ee.schimke.composeai.cli.simulator.desktop.DesktopInput
 import ee.schimke.composeai.cli.simulator.desktop.DesktopLaunch
 import ee.schimke.composeai.cli.simulator.desktop.DesktopProfile
 import ee.schimke.composeai.cli.simulator.desktop.DesktopSession
+import ee.schimke.composeai.cli.simulator.desktop.DisplayEnvironment
 import ee.schimke.composeai.cli.simulator.desktop.GlassesInput
 import ee.schimke.composeai.cli.simulator.desktop.HostData
 import ee.schimke.composeai.cli.simulator.desktop.OpenCommand
@@ -57,7 +58,6 @@ import ee.schimke.composeai.simulator.scenario.INPUT_MODE_SWITCH
 import ee.schimke.composeai.simulator.scenario.INPUT_MODE_TOUCH
 import ee.schimke.composeai.simulator.scenario.ScenarioRunner
 import ee.schimke.composeai.simulator.scenario.StoreLayout
-import java.awt.GraphicsEnvironment
 import java.io.Closeable
 import java.io.File
 import java.net.InetAddress
@@ -516,6 +516,12 @@ class AndroidSimulatorCommand(
         fail("--browser host serves one app's launch; drop ${clash.joinToString(", ")}")
       }
     }
+    if (hostStatusBar && BionicRuntime.isAndroidBionicHost()) {
+      fail(
+        "--host-status-bar draws with Skiko's desktop libraries, which are glibc builds and do " +
+          "not load on Android/Termux",
+      )
+    }
     val control = agentControl ?: if (desktop) "desktop" else if (browserHost) "browser" else null
     if (desktop) {
       val clash =
@@ -534,10 +540,16 @@ class AndroidSimulatorCommand(
       if (clash.isNotEmpty()) {
         fail("--desktop runs one app in a window of its own; drop ${clash.joinToString(", ")}")
       }
-      if (stillFile == null && GraphicsEnvironment.isHeadless()) {
+      if (stillFile == null && DisplayEnvironment.headless) {
         fail(
           "--desktop needs a display for its window; there is none here" +
             if (deskClock) " (--still <png> writes the face without one)" else "",
+        )
+      }
+      if (stillFile == null && BionicRuntime.isAndroidBionicHost()) {
+        fail(
+          "--desktop needs Skiko's desktop libraries, which are glibc builds and do not load on " +
+            "Android/Termux; use --window for the Robolectric window or --headless --control stdio",
         )
       }
       args.flagValue("--links")?.let {
@@ -668,7 +680,7 @@ class AndroidSimulatorCommand(
       if (hostApproval == DesktopHostApprovals.AGENT && agentControl == null) {
         fail("--host-approval agent asks the agent on the control channel; add --control stdio")
       }
-      if (hostApproval == DesktopHostApprovals.ASK && GraphicsEnvironment.isHeadless()) {
+      if (hostApproval == DesktopHostApprovals.ASK && DisplayEnvironment.headless) {
         fail("--host-approval ask asks in a dialog, and there is no display; use agent")
       }
     }
@@ -1565,7 +1577,7 @@ class AndroidSimulatorCommand(
         desktop ||
         scenarioFile != null ||
         instrumentApk != null ||
-        GraphicsEnvironment.isHeadless()
+        DisplayEnvironment.headless
     if (headless && control == null && !adb && instrumentApk == null) {
       System.err.println(
         "compose-preview android-simulator: no display, so no window; pass --control stdio to drive the app " +
@@ -2127,7 +2139,7 @@ class AndroidSimulatorCommand(
     // --headless, or for an agent's channel without --window.
     val browserHeadless =
       "--headless" in args ||
-        GraphicsEnvironment.isHeadless() ||
+        DisplayEnvironment.headless ||
         (agentControl != null && !desktop && "--window" !in args)
     fun browserEvent(json: JsonObject) {
       if (agentControl != null) PairedLaunch.emit(json.toString())

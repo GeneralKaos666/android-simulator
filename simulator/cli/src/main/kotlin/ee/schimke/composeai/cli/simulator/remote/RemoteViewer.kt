@@ -41,8 +41,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import ee.schimke.composeai.cli.simulator.desktop.DisplayEnvironment
 import ee.schimke.composeai.cli.simulator.desktop.SimulatorDesktopTheme
-import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
@@ -536,7 +536,7 @@ private constructor(
       /** Session › Continue in browser: this session, opened on the web viewer too. */
       openInBrowser: (() -> Unit)? = null,
     ): RemoteViewer? {
-      if (GraphicsEnvironment.isHeadless()) {
+      if (DisplayEnvironment.headless) {
         System.err.println("[remote] no display for --window; running without one")
         return null
       }

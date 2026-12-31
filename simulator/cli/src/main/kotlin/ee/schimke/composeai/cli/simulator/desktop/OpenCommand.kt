@@ -8,7 +8,6 @@ import ee.schimke.composeai.cli.simulator.SplitApks
 import ee.schimke.composeai.cli.simulator.firstSimulatorPositional
 import ee.schimke.composeai.cli.simulator.remote.RemoteCommand
 import java.awt.Desktop
-import java.awt.GraphicsEnvironment
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -83,7 +82,7 @@ internal class OpenCommand(
       }
       is Plan.Done -> {
         plan.message?.let { message ->
-          if (plan.dialog && !GraphicsEnvironment.isHeadless()) {
+          if (plan.dialog && !DisplayEnvironment.headless) {
             javax.swing.JOptionPane.showMessageDialog(null, message, "Android Simulator", 1)
           } else log(message)
         }
@@ -116,7 +115,7 @@ internal class OpenCommand(
    * it; this waits a few seconds for one. Null elsewhere, or when none came.
    */
   private fun macOpened(): String? {
-    if (DesktopOs.of() != DesktopOs.MAC || GraphicsEnvironment.isHeadless()) return null
+    if (DesktopOs.of() != DesktopOs.MAC || DisplayEnvironment.headless) return null
     val opened = CompletableFuture<String>()
     return runCatching {
       val desktop = Desktop.getDesktop()

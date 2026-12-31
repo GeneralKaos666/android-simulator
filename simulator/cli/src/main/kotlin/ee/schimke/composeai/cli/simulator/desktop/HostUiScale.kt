@@ -1,6 +1,5 @@
 package ee.schimke.composeai.cli.simulator.desktop
 
-import java.awt.GraphicsEnvironment
 import java.util.concurrent.TimeUnit
 import javax.swing.UIManager
 import javax.swing.plaf.FontUIResource
@@ -87,7 +86,7 @@ internal object HostUiScale {
     if (fontsScaled) return
     fontsScaled = true
     val factor = extra
-    if (factor <= 1.001 || GraphicsEnvironment.isHeadless()) return
+    if (factor <= 1.001 || DisplayEnvironment.headless) return
     val keys = UIManager.getLookAndFeelDefaults().keys.toList()
     for (key in keys) {
       val font = UIManager.get(key) as? FontUIResource ?: continue

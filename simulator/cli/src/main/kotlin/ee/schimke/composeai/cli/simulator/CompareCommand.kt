@@ -1,6 +1,7 @@
 package ee.schimke.composeai.cli.simulator
 
 import ee.schimke.composeai.cli.simulator.desktop.DesktopCommand
+import ee.schimke.composeai.simulator.launch.BionicRuntime
 import java.awt.Color
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
@@ -47,6 +48,12 @@ internal class CompareCommand(private val args: List<String>) {
     }
     val apk = File(args.first()).absoluteFile
     if (!apk.isFile) fail("no such APK: $apk")
+    if (BionicRuntime.isAndroidBionicHost()) {
+      fail(
+        "compare needs apksim, whose Linux build needs glibc and does not run on Android/Termux; " +
+          "run the APK with --backend robolectric instead",
+      )
+    }
     val rest = args.drop(1)
     val out = File(rest.flagValue("--out") ?: "compare-${apk.nameWithoutExtension}").absoluteFile
     out.mkdirs()

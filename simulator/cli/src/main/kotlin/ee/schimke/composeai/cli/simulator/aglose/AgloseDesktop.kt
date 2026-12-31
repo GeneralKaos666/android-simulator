@@ -9,6 +9,7 @@ import ee.schimke.composeai.cli.simulator.desktop.DesktopHostApprovals
 import ee.schimke.composeai.cli.simulator.desktop.DesktopLaunch
 import ee.schimke.composeai.cli.simulator.desktop.DesktopProfile
 import ee.schimke.composeai.cli.simulator.desktop.DesktopSession
+import ee.schimke.composeai.cli.simulator.desktop.DisplayEnvironment
 import ee.schimke.composeai.cli.simulator.flagValue
 import ee.schimke.composeai.cli.simulator.flagValuesAll
 import ee.schimke.composeai.simulator.launch.SimulatorJvm
@@ -16,7 +17,6 @@ import ee.schimke.composeai.simulator.launch.sandbox.Sandbox
 import ee.schimke.composeai.simulator.launch.sandbox.SandboxFiles
 import ee.schimke.composeai.simulator.launch.sandbox.SandboxPolicy
 import ee.schimke.composeai.simulator.launch.sandbox.SandboxProxy
-import java.awt.GraphicsEnvironment
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -323,7 +323,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
       args: List<String>,
       env: (String) -> String? = System::getenv,
       hostScale: () -> Double = DesktopLaunch::hostScale,
-      hasDisplay: () -> Boolean = { !GraphicsEnvironment.isHeadless() },
+      hasDisplay: () -> Boolean = { !DisplayEnvironment.headless },
       formFactorOf: (File) -> ApkFormFactor = { ApkFormFactor.detect(it) },
       packageOf: (File) -> String = { ApkFormFactor.packageOf(it) ?: it.nameWithoutExtension },
       defaultProfile: (String) -> DesktopProfile = { DesktopProfile.defaultFor(it) },

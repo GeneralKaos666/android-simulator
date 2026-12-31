@@ -2,11 +2,11 @@ package ee.schimke.composeai.cli.simulator.remote
 
 import ee.schimke.composeai.cli.simulator.aglose.AgloseDesktopData
 import ee.schimke.composeai.cli.simulator.aglose.AgloseLaunch
+import ee.schimke.composeai.cli.simulator.desktop.DisplayEnvironment
 import ee.schimke.composeai.cli.simulator.flagValue
 import ee.schimke.composeai.io.composeAiCacheDir
 import ee.schimke.composeai.simulator.launch.AppDataArchive
 import java.awt.Desktop
-import java.awt.GraphicsEnvironment
 import java.io.File
 import java.net.URI
 import java.net.URLDecoder
@@ -490,7 +490,7 @@ internal class RemoteCommand(
         )
         .map(RemoteServer::normalizeUrl)
     if (url in known || credentials.entry(url) != null) return true
-    if (GraphicsEnvironment.isHeadless()) return false
+    if (DisplayEnvironment.headless) return false
     return javax.swing.JOptionPane.showConfirmDialog(
       null,
       "Continue a session from $url?\n\nOnly if you just chose \"Continue on desktop\" there: " +
@@ -719,7 +719,7 @@ internal class RemoteCommand(
   private fun openBrowser(url: String) {
     val opened = runCatching {
       if (
-        !GraphicsEnvironment.isHeadless() &&
+        !DisplayEnvironment.headless &&
           Desktop.isDesktopSupported() &&
           Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
       ) {
