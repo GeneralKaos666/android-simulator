@@ -32,9 +32,9 @@ internal class AgloseGoogle(private val enabled: Boolean, private val app: () ->
     updates.clear()
     location.started()
     if (!enabled) return
-    (DEFAULTS + ACCOUNTS).forEach { app().command(it) }
+    (DEFAULTS + ACCOUNTS).forEach(::act)
     try {
-      PAY.forEach { app().command(it) }
+      PAY.forEach(::act)
     } catch (_: AgloseCommandFailed) {
       // A build from before Google Pay: `pay` says so when it is asked.
     }
@@ -488,8 +488,12 @@ internal class AgloseGoogle(private val enabled: Boolean, private val app: () ->
     }
   }
 
-  private fun firebase(request: JsonObject): JsonObject =
-    when (val action = request.string("action")) {
+  private fun firebase(request: JsonObject): JsonObject {
+    request.boolean("authEmulator")?.let { AgloseFirebase.turn(app(), it) }
+    return when (val action = request.string("action")) {
+      null,
+      "status" -> AgloseFirebase.status(app())
+      "authListUsers" -> AgloseFirebase.users(app())
       // Only the plugin gives the app's client a token.
       "fcmToken" ->
         buildJsonObject {
@@ -508,11 +512,12 @@ internal class AgloseGoogle(private val enabled: Boolean, private val app: () ->
         }
         buildJsonObject {
           put("delivered", true)
-          put("status", act("${if (enabled) "fcm" else "push"} $message"))
+          put("status", if (enabled) act("fcm $message") else app().command("push $message"))
         }
       }
-      else -> unsupported("firebase", "$action", "fcmSend or fcmToken")
+      else -> unsupported("firebase", action, "status, authListUsers, fcmSend or fcmToken")
     }
+  }
 
   private fun status(status: String) = buildJsonObject { put("status", status) }
 
@@ -540,11 +545,14 @@ internal class AgloseGoogle(private val enabled: Boolean, private val app: () ->
     return value
   }
 
-  private fun act(line: String): String = app().command(line)
+  private fun act(line: String): String = app().play(line)
 
   private fun MatchResult.int(group: Int) = groupValues[group].toInt()
 
   companion object {
+    /** [line], a command of [PLUGIN]'s, in apksim's form for a plugin's. */
+    fun AgloseApp.play(line: String): String = command("plugin $PLUGIN $line")
+
     /** Our plugin for all of Google's services but the Wearable Data Layer. */
     const val PLUGIN = "play-services"
     /** apksim's option for the Wearable Data Layer, which is its own. */
@@ -596,7 +604,7 @@ internal class AgloseGoogle(private val enabled: Boolean, private val app: () ->
         "nearby" to AgloseNearby.FIELDS,
         "gmsHome" to AgloseHome.FIELDS,
         "credentials" to AgloseCredentials.FIELDS,
-        "firebase" to setOf("action", "data", "notification"),
+        "firebase" to setOf("action", "data", "notification", "authEmulator"),
       )
 
     /**

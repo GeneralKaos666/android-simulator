@@ -2,6 +2,8 @@ package ee.schimke.composeai.cli.simulator.aglose
 
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.cli.simulator.desktop.FrameReader
+import ee.schimke.composeai.simulator.launch.AppDataArchive
+import ee.schimke.composeai.simulator.launch.AppSimulatorAglose
 import ee.schimke.composeai.simulator.scenario.ScenarioPhoneSteps
 import java.awt.Color
 import java.io.ByteArrayOutputStream
@@ -19,6 +21,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -271,6 +274,57 @@ val AgloseBridgeTest by testSuite {
         assertTrue("--no-activity" in started.last(), "${started.last()}")
       }
 
+      test("a saved screen comes back in a new process, or in the one just started") {
+        bridge.start(fresh = false)
+        val app = apps.single().first
+        val given = mutableListOf<String>()
+        fun hears(app: AgloseBridgeFakeApp) {
+          app.onCommand = {
+            if (it.startsWith("app-control restore /"))
+              given += File(it.substringAfter("restore ")).readText()
+            null
+          }
+        }
+        hears(app)
+        app.answers["stack"] = "app.Detail=resumed"
+        app.sent.clear()
+        val request =
+          """{"cmd":"startActivity","intent":{"component":"app/app.Detail"},"forceStop":true,"savedState":"c3Rh"}"""
+        assertEquals("""{"restored":"app.Detail"}""", result(request))
+        assertEquals(listOf("c3Rh"), given)
+        assertEquals(1, apps.size, "nothing to stop first")
+        assertEquals(listOf("process-death", "app-control restore none"), app.sent.takeLast(2))
+        // Behind another activity, it takes a process that has nothing else open.
+        app.answers["stack"] = "app.Main=resumed; app.Detail=stopped"
+        result(request)
+        assertEquals(2, apps.size)
+        assertTrue("process-death" in apps.last().first.sent)
+      }
+
+      test("exported data is an archive without the app's caches") {
+        bridge.start(fresh = false)
+        apps.single().first.onCommand = {
+          if (!it.startsWith("data save ")) null
+          else {
+            val to = File(it.substringAfter("data save "))
+            for (name in listOf("files/a", "cache/b", "code_cache/c")) {
+              File(to, "data/$name").apply { parentFile.mkdirs() }.writeText(name)
+            }
+            File(to, AppDataArchive.APKSIM_ABOUT).writeText("{}")
+            """{"files":3}"""
+          }
+        }
+        val exported = fields("""{"cmd":"exportData"}""")
+        val zip = Base64.getDecoder().decode(exported.getValue("zip").jsonPrimitive.content)
+        assertEquals("${zip.size}", exported["bytes"].toString())
+        val out = File(tmp.root, "exported")
+        AppDataArchive.unzip(zip, out)
+        val files = out.walk().filter { it.isFile }.map { it.relativeTo(out).path }.toSet()
+        assertTrue("data/files/a" in files, "$files")
+        assertTrue(files.none { "cache" in it }, "$files")
+        assertEquals(AppDataArchive.Layout.APKSIM, AppDataArchive.layoutOf(zip))
+      }
+
       test("a service is stopped by its component or action") {
         bridge.start(fresh = false)
         val app = apps.single().first
@@ -400,6 +454,105 @@ val AgloseBridgeTest by testSuite {
         assertEquals("device 400x800@2.0", app.sent.last())
         assertEquals("false", resize("nodpi")["ok"]?.jsonPrimitive?.content)
         assertEquals("device 400x800@2.0", app.sent.last())
+      }
+
+      test("the control panels show what the app's services say, and set it") {
+        withGoogle.start(fresh = true)
+        val app = google.last()
+        fun state(used: String, billing: String) {
+          app.answers["billing"] = billing
+          app.answers["state"] =
+            """{"used":[$used],"answers":{"billing":"$billing","update":"available=none flow=accept download=auto"}}"""
+        }
+        app.failures["widget info"] = "the device has no app widgets"
+        app.failures["glasses info"] = "no glasses are connected"
+        app.failures["xr info"] = "no headset"
+        app.answers["location"] = "51.5074, -0.1278"
+        state("", "available=on purchase=buy products=[x ${'$'}1.99] purchases=[]")
+        fun panels() =
+          googleResult("""{"cmd":"controls"}""").getValue("panels").jsonArray.associate {
+            it.jsonObject.getValue("id").jsonPrimitive.content to it.jsonObject
+          }
+
+        val panels = panels()
+        assertEquals(setOf("location", "play-billing", "play-core"), panels.keys)
+        val billing = panels.getValue("play-billing")
+        assertEquals("false", billing["active"].toString())
+        assertEquals(
+          """{"available":true,"outcome":"ok","products":"x ${'$'}1.99","purchases":"0 (0 pending, 0 acknowledged)"}""",
+          billing["values"].toString(),
+        )
+        // What apksim has nothing for is not offered.
+        assertFalse("countryCode" in billing["controls"].toString())
+        assertFalse("item_unavailable" in billing["controls"].toString())
+
+        state("\"billing\"", "available=off purchase=pending products=any purchases=[]")
+        val set =
+          googleResult(
+            """{"cmd":"controls","op":"set","panel":"play-billing","values":{"available":false,"outcome":"pending"}}""",
+          )
+        assertTrue("billing available off" in app.played)
+        assertTrue("billing purchase pending" in app.played)
+        assertEquals("true", set.getValue("panel").jsonObject["active"].toString())
+
+        // An update has a version, and what no answer tells is what was chosen.
+        app.answers["update"] = "available=none flow=accept download=auto"
+        val core =
+          googleResult(
+            """{"cmd":"controls","op":"set","panel":"play-core","key":"priority","value":4}""",
+          )
+        assertTrue("update available 2100000 priority=4" in app.played, "${app.played}")
+        assertContains(core.toString(), "\"priority\":4")
+
+        // The page sets a scan's format and its value one after the other.
+        app.answers["scan"] = "scans=0 open=false next=none"
+        app.answers["state"] =
+          """{"used":[],"answers":{"billing":"","scan":"scans=0 open=false next=none"}}"""
+        for ((key, value) in
+          listOf("barcodeFormat" to "EAN_13", "barcodeValue" to "4006381333931")) {
+          googleResult(
+            """{"cmd":"controls","op":"set","panel":"gms-scanner","key":"$key","value":"$value"}""",
+          )
+        }
+        assertEquals(
+          listOf("scan code format=ean13 4006381333931"),
+          app.played.filter { it.startsWith("scan code") },
+        )
+
+        app.sent.clear()
+        googleResult(
+          """{"cmd":"controls","op":"set","panel":"location","key":"place","value":"Tokyo"}""",
+        )
+        assertTrue("location 35.6762 139.6503" in app.sent, "${app.sent}")
+        // Those this device does not have are asked for once.
+        assertFalse("glasses info" in app.sent)
+
+        for ((request, why) in
+          listOf(
+            """"panel":"gms-pay","key":"outcome","value":"ok"""" to "no panel gms-pay",
+            """"panel":"location","key":"speed","value":1""" to "no control speed",
+            """"panel":"location","key":"lat","value":200""" to "lat must be in",
+            """"panel":"play-billing","key":"products","value":"x"""" to "read-only",
+            """"panel":"location"""" to "`key` is required",
+          )) {
+          assertContains(googleError("""{"cmd":"controls","op":"set",$request}"""), why)
+        }
+      }
+
+      test("a control panel that changes by itself is an event, once a client has the panels") {
+        bridge.start(fresh = true)
+        val app = apps.last().first
+        app.answers["location"] = "1.0, 2.0"
+        for (line in listOf("widget info", "glasses info", "xr info")) app.failures[line] = "none"
+        fun events() = lines().filter { it["event"]?.jsonPrimitive?.content == "controls" }
+
+        Thread.sleep(AgloseControls.EVERY_MS)
+        assertFalse("location" in app.sent)
+        fields("""{"cmd":"controls"}""")
+        assertTrue(events().isEmpty())
+        app.answers["location"] = "35.6762, 139.6503"
+        eventually("an event") { events().isNotEmpty() }
+        assertContains(events().single()["panel"].toString(), "Tokyo")
       }
 
       test("a location is checked, set and read back, and a stopped route stays where it was") {
@@ -1511,6 +1664,91 @@ val AgloseBridgeTest by testSuite {
         )
       }
 
+      test("the Firebase Auth emulator is turned on and off, and tells its accounts") {
+        withGoogle.start(fresh = true)
+        val app = google.single()
+        app.answers["firebase-auth"] =
+          """{"on":false,"wiring":"wired","projectId":"p","users":[{"email":"a b"}],"at":"h:1"}"""
+        assertEquals(
+          """{"projectId":"p","authEmulator":false,"wiring":{"auth":{"status":"wired","target":"h:1"}}}""",
+          googleResult("""{"cmd":"firebase","authEmulator":false}""").toString(),
+        )
+        assertEquals(listOf("firebase-auth off", "firebase-auth"), app.sent.takeLast(2))
+        assertEquals(
+          """{"recordsCount":"1","userInfo":[{"email":"a b"}]}""",
+          googleResult("""{"cmd":"firebase","action":"authListUsers"}""").toString(),
+        )
+        assertContains(googleError("""{"cmd":"firebase","action":"clear"}"""), "not clear")
+      }
+
+      test("a server that refuses the simulated sign-in is told of in the log, with its reason") {
+        withGoogle.start(fresh = true)
+        val app = google.single()
+        fun exchange(id: Int, status: Int, headers: String = "", more: String = "") {
+          val body = Base64.getEncoder().encodeToString("no\n  kid".toByteArray())
+          app.answers["network detail $id"] =
+            """{"id":$id,"method":"POST","url":"https://a.example/q?key=1","reqHeaders":[$headers],""" +
+              """"respBody":"$body"}"""
+          app.watching!!("""{"id":$id,"method":"POST","status":$status$more}""")
+        }
+        fun said() =
+          googleResult("""{"cmd":"logcat"}""")["entries"]!!
+            .jsonArray
+            .map { it.jsonObject["message"]!!.jsonPrimitive.content }
+            .filter { "a.example" in it }
+        val asks = """["authorization","REDACTED"]"""
+        app.answers["google"] = "accounts=[a@b] choose=first signed-in=none"
+        app.answers["firebase-auth"] = """{"on":true,"wiring":"wired","users":[]}"""
+        exchange(1, 401, asks)
+        app.answers["google"] = "accounts=[a@b] choose=first signed-in=a@b"
+        exchange(2, 200, asks)
+        exchange(3, 401)
+        exchange(4, 401, asks, ""","rule":1""")
+        assertEquals(emptyList(), said())
+        exchange(5, 401, asks)
+        assertContains(said().single(), "POST https://a.example/q answered 401 while the app is")
+        assertContains(said().single(), "here. It said: no kid")
+        app.answers["google"] = "accounts=[] choose=first signed-in=none"
+        // Signed out, and on the real Firebase: the emulator still has the account.
+        val users = """"users":[{"email":"a@b"}]"""
+        app.answers["firebase-auth"] = """{"wiring":"wired",$users,"signedIn":null}"""
+        exchange(6, 403, asks)
+        app.answers["firebase-auth"] = """{"wiring":"off",$users}"""
+        exchange(7, 403, asks)
+        assertEquals(1, said().size)
+        app.answers["firebase-auth"] = """{"wiring":"wired",$users,"signedIn":"u1"}"""
+        exchange(8, 403, asks)
+        assertEquals(2, said().size)
+        assertContains(said().last(), "answered 403")
+        assertContains(googleResult("""{"cmd":"errors"}""").toString(), "SimulatorSignIn")
+        googleResult("""{"cmd":"restart"}""")
+        assertNotNull(google.last().watching)
+      }
+
+      test("the on-device model is the simulator's, through the plugin") {
+        withGoogle.start(fresh = true)
+        val app = google.single()
+        app.onCommand = { """{"status":"available"}""".takeIf { _ -> it.startsWith("genai ") } }
+        assertEquals(
+          """{"status":"available"}""",
+          googleResult("""{"cmd":"genai","status":"available","rules":[]}""").toString(),
+        )
+        val sent = String(Base64.getDecoder().decode(app.sent.last().removePrefix("genai ")))
+        assertEquals("""{"status":"available","rules":[]}""", sent)
+        assertTrue("`voice` in `genai`" in googleError("""{"cmd":"genai","voice":"x"}"""))
+        // Its events come as lines of apksim's own log, where an app can print too.
+        assertTrue(withGoogle.heard("""[genai] {"event":"genai","op":"request","promptId":1}"""))
+        assertFalse(withGoogle.heard("""[genai] {"event":"exit"}"""))
+        assertFalse(withGoogle.heard("[genai] hello"))
+        assertTrue("Play services" in error("""{"cmd":"genai","status":"available"}"""))
+      }
+
+      test("what a server knows apksim to set up, the bridge takes") {
+        for ((command, arguments) in AppSimulatorAglose.SETS) {
+          assertNull(AgloseBridge.missing(command, arguments), command)
+        }
+      }
+
       test("the device's Google accounts") {
         withGoogle.start(fresh = true)
         val app = google.single()
@@ -2553,13 +2791,23 @@ private class AgloseBridgeFakeApp(override val pid: Long) : AgloseApp {
   val shells = CopyOnWriteArrayList<List<String>>()
   val shellAnswers = mutableMapOf<String, String>()
 
+  /** The lines that were for our Play services plugin, which are in [sent] without its name. */
+  val played = CopyOnWriteArrayList<String>()
+
   override fun command(line: String): String {
+    val own = line.removePrefix("plugin play-services ")
+    if (own != line) played += own
+    return answer(own)
+  }
+
+  private fun answer(line: String): String {
     sent += line
     onCommand(line)?.let {
       return it
     }
     return when {
       line == "ping" -> "pong"
+      line.startsWith("app-control restore ") -> "{}"
       line.startsWith("ui find enabled=true") ->
         """{"count":5,"nodes":[
             {"id":"v1","bounds":[0,0,822,1782],"role":"FrameLayout","clickable":false,"enabled":true},
@@ -2605,6 +2853,14 @@ private class AgloseBridgeFakeApp(override val pid: Long) : AgloseApp {
 
       override fun close() {}
     }
+
+  /** Null once nobody watches. */
+  @Volatile var watching: ((String) -> Unit)? = null
+
+  override fun exchanges(heard: (String) -> Unit): AutoCloseable {
+    watching = heard
+    return AutoCloseable { watching = null }
+  }
 
   override val exit = CompletableFuture<AgloseApp.Exit>()
 

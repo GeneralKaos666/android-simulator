@@ -289,7 +289,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
       .toSet()
 
   companion object {
-    private const val MAIN_CLASS = "ee.schimke.composeai.cli.simulator.SimulatorMainKt"
+    const val MAIN_CLASS = "ee.schimke.composeai.cli.simulator.SimulatorMainKt"
     private const val FLAG = "--desktop"
     private const val QUIT = "shell-quit"
     private const val QUIT_SECONDS = 15L
@@ -401,6 +401,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
           // asked for above, where it would name apksim as the only one to run this.
           is AgloseLaunch.Aglose ->
             made.bridgeArgs - setOf("--keep-alive", AgloseBridge.RELAUNCH) + AgloseBridge.RELAUNCH
+          is AgloseLaunch.Paired -> return Launch.Refused("$FLAG runs one app; drop --pair")
           is AgloseLaunch.Refused -> return Launch.Refused(made.message)
           // With nothing to say there is no app: the simulator has the words for that.
           is AgloseLaunch.Simulator ->
@@ -424,8 +425,8 @@ internal class AgloseDesktop private constructor(private val options: Options) {
         }
       if (profile?.originFile?.isFile == true) {
         return unable(
-          "$pkg came from a simulator server and goes back to it with its data, which only the " +
-            "simulator's can (or --no-profile)",
+          "$pkg came from a simulator server with the simulator's data, and goes back to it with " +
+            "that (or --no-profile)",
         )
       }
       val options =
@@ -507,7 +508,7 @@ internal class AgloseDesktop private constructor(private val options: Options) {
     private fun java() = File(System.getProperty("java.home"), "bin/java")
 
     /** Where this distribution's parts are, when it was started with other places for them. */
-    private fun cliProperties(): List<String> =
+    fun cliProperties(): List<String> =
       System.getProperties()
         .filterKeys { "$it".startsWith("composeai.cli.") }
         .map { (name, value) -> "-D$name=$value" }

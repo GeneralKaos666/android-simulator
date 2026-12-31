@@ -1,5 +1,70 @@
 # Changelog
 
+## [1.37.0](https://github.com/yschimke/android-simulator/compare/v1.36.0...v1.37.0) (2026-12-30)
+
+
+### Features
+
+* **simulator:** control panels on the apksim backend ([#924](https://github.com/yschimke/android-simulator/issues/924)) ([69504d2](https://github.com/yschimke/android-simulator/commit/69504d246a62d8f0711e69fd3fb86f42ab4b18c1))
+
+
+### Bug Fixes
+
+* **simulator:** our apksim build 2026.12.30.2, with network and web pages in a sandbox ([#922](https://github.com/yschimke/android-simulator/issues/922)) ([59aae5e](https://github.com/yschimke/android-simulator/commit/59aae5e8eee449052e5414ec0e0b2f7c4078bd07))
+
+## [1.36.0](https://github.com/yschimke/android-simulator/compare/v1.35.0...v1.36.0) (2026-12-30)
+
+
+### Features
+
+* **service:** embedded sessions on the default engine, and its app pictures ([#914](https://github.com/yschimke/android-simulator/issues/914)) ([940fa8f](https://github.com/yschimke/android-simulator/commit/940fa8f0beb7e8a3aa51945394143c4c0445e409))
+* **service:** kept app data, sleeping sessions and handoffs on apksim ([#918](https://github.com/yschimke/android-simulator/issues/918)) ([c7e63ee](https://github.com/yschimke/android-simulator/commit/c7e63ee5e4ca14129d9848fe4c4134f519ec4900))
+* **service:** phone and watch pairs on apksim ([#912](https://github.com/yschimke/android-simulator/issues/912)) ([4092b9c](https://github.com/yschimke/android-simulator/commit/4092b9cc0e3e6c136fec677b47ccebe715b86f45))
+* **service:** show the latest app builds and an engine menu on an app's page ([#910](https://github.com/yschimke/android-simulator/issues/910)) ([f4ab743](https://github.com/yschimke/android-simulator/commit/f4ab743e71d146d60c7d17c84d4a1aea9ad9ac9c))
+* **service:** watch faces without code run on apksim, with our build 2026.12.30.1 ([#919](https://github.com/yschimke/android-simulator/issues/919)) ([fae48ef](https://github.com/yschimke/android-simulator/commit/fae48ef0ff7a03dae29297b43981d5d5fa9425ed))
+* **simulator:** --pair runs on apksim ([#920](https://github.com/yschimke/android-simulator/issues/920)) ([0f8ad27](https://github.com/yschimke/android-simulator/commit/0f8ad2756574f1d3d2bb71b1577b1191091e7610))
+* **simulator:** say in the log on apksim too when a server refuses the simulated sign-in ([#917](https://github.com/yschimke/android-simulator/issues/917)) ([fa7e3e2](https://github.com/yschimke/android-simulator/commit/fa7e3e2f5ce00e6a4cde90adbfb274392a084b3a))
+* **simulator:** the simulator's Firebase Auth emulator on apksim too ([#915](https://github.com/yschimke/android-simulator/issues/915)) ([8ab0c2f](https://github.com/yschimke/android-simulator/commit/8ab0c2f4610bd1d01b4f211ee4bc4095a310bb7d))
+
+
+### Bug Fixes
+
+* **simulator:** --pair stays on the simulator with several apps or an apksim without the Data Layer ([#921](https://github.com/yschimke/android-simulator/issues/921)) ([a0b3f9d](https://github.com/yschimke/android-simulator/commit/a0b3f9d46a506474fc6623986ecbacef10b528e8))
+* **simulator:** paused and long-running sessions keep running ([#916](https://github.com/yschimke/android-simulator/issues/916)) ([b590a40](https://github.com/yschimke/android-simulator/commit/b590a40fb8462ecb1689a895e11f941ce78dcfaf))
+* **simulator:** say in logcat when a server refuses the simulated sign-in ([#911](https://github.com/yschimke/android-simulator/issues/911)) ([dcd056c](https://github.com/yschimke/android-simulator/commit/dcd056cfb0e59119f92b081aa8d02ec4fbbc6823))
+
+## [1.35.0](https://github.com/yschimke/android-simulator/compare/v1.34.0...v1.35.0) (2026-12-30)
+
+
+### Features
+
+* **service:** show apksim's WebView pages with WebKitGTK in the images and packages ([#902](https://github.com/yschimke/android-simulator/issues/902)) ([f500aec](https://github.com/yschimke/android-simulator/commit/f500aec76315d74ed88f3ad4a089f270d6a03ee3))
+* **simulator:** Bluetooth headphones and serial devices on apksim, with our build 2026.12.29.1 ([#907](https://github.com/yschimke/android-simulator/issues/907)) ([b9d145e](https://github.com/yschimke/android-simulator/commit/b9d145e3d0be41d20d42fd1f45efb3bdce49ebd5))
+* **simulator:** the on-device model and App Functions on apksim, and its fixtures in the service ([#905](https://github.com/yschimke/android-simulator/issues/905)) ([6b5fa36](https://github.com/yschimke/android-simulator/commit/6b5fa36504f32f01a004307e88c349e7bc511b4a))
+
+## [1.34.0](https://github.com/yschimke/android-simulator/compare/v1.33.0...v1.34.0) (2026-12-28)
+
+
+### Features
+
+* apksim is the default for --desktop on Linux ([#891](https://github.com/yschimke/android-simulator/issues/891)) ([3327a4b](https://github.com/yschimke/android-simulator/commit/3327a4b2c16f437184eb4769dd1f446330d6f242))
+* apksim is the default on Apple silicon Macs ([#893](https://github.com/yschimke/android-simulator/issues/893)) ([6aeb0db](https://github.com/yschimke/android-simulator/commit/6aeb0db9e2c184cb35dd1718862585dc5878f431))
+* **service:** a view-only link is enough to watch a session ([#862](https://github.com/yschimke/android-simulator/issues/862)) ([33c8611](https://github.com/yschimke/android-simulator/commit/33c86118fe95ca2749263d6608c2e331d92d4020))
+* **simulator:** a phone's home screen with --launcher on the aglose backend ([#892](https://github.com/yschimke/android-simulator/issues/892)) ([caecf49](https://github.com/yschimke/android-simulator/commit/caecf49dadf883b5f81e32db818f15c1014c0745))
+* **simulator:** apps on the apksim backend hear a person's microphone ([#895](https://github.com/yschimke/android-simulator/issues/895)) ([bb8adab](https://github.com/yschimke/android-simulator/commit/bb8adab358ddb556c83cb2e5ea1cb274c376f4f9))
+* **simulator:** apps that record run on apksim in the desktop window too ([#900](https://github.com/yschimke/android-simulator/issues/900)) ([f486f36](https://github.com/yschimke/android-simulator/commit/f486f36b1d3b05907fca1e58944612a12e5b5e89))
+* **simulator:** move to our apksim build 2026.12.28.3, with MediaPlayer, SoundPool and the home screen ([#898](https://github.com/yschimke/android-simulator/issues/898)) ([5e874df](https://github.com/yschimke/android-simulator/commit/5e874df915f9b719621f73bd13732c33d275664b))
+* **simulator:** move to our apksim build 2026.12.28.4, with the microphone and the old camera API ([#899](https://github.com/yschimke/android-simulator/issues/899)) ([803e5cc](https://github.com/yschimke/android-simulator/commit/803e5cca85048ce8fa05e80ce4488c43c04f6a45))
+* **simulator:** play the sound of apps on the apksim backend ([#890](https://github.com/yschimke/android-simulator/issues/890)) ([5cd7453](https://github.com/yschimke/android-simulator/commit/5cd7453ccb00e2806a748c3c26204343f36f2ba8))
+* **simulator:** the app's data on apksim comes from our own plugin ([#894](https://github.com/yschimke/android-simulator/issues/894)) ([c8b8344](https://github.com/yschimke/android-simulator/commit/c8b834466d3da6f3d386c045a31efc00903afb36))
+* **simulator:** Watch Face Push on apksim comes from our own plugin ([#896](https://github.com/yschimke/android-simulator/issues/896)) ([3b160fc](https://github.com/yschimke/android-simulator/commit/3b160fc63cc3713ec8ba8ea0a51eee94630263b8))
+
+
+### Bug Fixes
+
+* **simulator:** move the aglose backend to our apksim build 2026.12.28.2 ([#887](https://github.com/yschimke/android-simulator/issues/887)) ([a586750](https://github.com/yschimke/android-simulator/commit/a586750118c78a85db098e41e867b2775084a39b))
+* **simulator:** strictMode works again on newer apksim builds ([#897](https://github.com/yschimke/android-simulator/issues/897)) ([c542e62](https://github.com/yschimke/android-simulator/commit/c542e62f0ae33cc5d6ce66114ee225ddfa96d3c5))
+
 ## [1.33.0](https://github.com/yschimke/android-simulator/compare/v1.32.0...v1.33.0) (2026-12-28)
 
 

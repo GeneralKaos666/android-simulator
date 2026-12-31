@@ -1,6 +1,8 @@
 package ee.schimke.composeai.simulator.service
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.composeai.simulator.launch.AppDataArchive
+import ee.schimke.composeai.simulator.launch.AppSimulatorAglose
 import ee.schimke.composeai.simulator.service.SimulatorControlPolicy.Tier
 import ee.schimke.composeai.simulator.service.SimulatorSessions.Kind
 import java.io.File
@@ -13,6 +15,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -194,6 +197,94 @@ val SimulatorSessionsTest by testSuite {
         assertEquals("simulator_keep_refused", refused(backend = "apksim"))
       }
 
+      test(
+        "a backend that restores keeps data, sleeps and takes a handoff, as far as it can read",
+      ) {
+        defaultBackend = "apksim"
+        pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000, maxConcurrentBoots = 8))
+        runtime.others = listOf(runtime.apksim.copy(restores = true))
+        exports(archive(AppDataArchive.APKSIM_ABOUT to "{}", "data/a" to "apksim's"))
+        val first = keeping()
+        assertEquals("apksim", first.backend)
+        assertEquals(emptyMap(), restored(first))
+        boot(first)
+        pool.pause(first)
+        assertTrue(pool.hibernate(first))
+        assertEquals(SimulatorStage.HIBERNATED, first.stage)
+        val waker = Thread { pool.wake(first) }.apply { start() }
+        assertEquals(setOf(SimulatorDevice.PHONE), restored(first).keys)
+        assertEquals("apksim", processOf(first).launch.backend)
+        boot(first)
+        waker.join(5_000)
+        assertNull(ended(first))
+
+        // The simulator cannot read it, so it refuses it and leaves it for apksim.
+        fun on(backend: String?) =
+          assertIs<SimulatorSessions.Started.Ok>(
+              pool.start(
+                "demo",
+                SimulatorMode.PHONE,
+                Kind.PAGE,
+                Tier.VIEWER,
+                "github:1",
+                backend = backend,
+                keepAs = "github:1",
+              ),
+            )
+            .session
+        val wrong = on(SimulatorBackends.SIMULATOR)
+        assertEquals(emptyMap(), restored(wrong))
+        boot(wrong)
+        assertEquals("refused", wrong.kept?.state)
+        pool.close(wrong.id)
+        assertEquals(setOf(SimulatorDevice.PHONE), restored(on(null)).keys)
+      }
+
+      test("the simulator's kept data moves to apksim, unless keys of the app's are in it") {
+        pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000, maxConcurrentBoots = 8))
+        exports(archive("data/a" to "plain"))
+        keeping().also(::boot).let(::ended)
+        runtime.others = listOf(runtime.apksim.copy(restores = true))
+        val config = registry.get("demo")!!.config
+        registry.putConfig("demo", config.copy(backend = "apksim"))
+        val moved = keeping()
+        assertEquals("apksim", moved.backend)
+        assertEquals(setOf(SimulatorDevice.PHONE), restored(moved).keys)
+        exports(archive("keystore.json" to """{"master":{}}""", "data/a" to "locked"))
+        boot(moved)
+        assertNull(ended(moved))
+        val locked = keeping()
+        assertEquals(null, locked.backend, "it stays where its keys are")
+        assertEquals(setOf(SimulatorDevice.PHONE), restored(locked).keys)
+      }
+
+      test("a handoff goes to the engine that can read it, and is refused by one that cannot") {
+        defaultBackend = "apksim"
+        pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000, maxPerOwner = 20))
+        runtime.others = listOf(runtime.apksim.copy(restores = true))
+        fun resumed(backend: String?, zip: ByteArray) =
+          pool.start(
+            "demo",
+            SimulatorMode.PHONE,
+            Kind.PAGE,
+            Tier.VIEWER,
+            "github:1",
+            backend = backend,
+            resume = mapOf(SimulatorDevice.PHONE to HandedOver(data = zip)),
+          )
+        fun engine(zip: ByteArray) =
+          assertIs<SimulatorSessions.Started.Ok>(resumed(null, zip)).session.backend
+        val apksims = archive(AppDataArchive.APKSIM_ABOUT to "{}")
+        val locked = archive("keystore.json" to """{"master":{}}""")
+        assertEquals("apksim", engine(apksims))
+        assertEquals("apksim", engine(archive("data/a" to "plain")))
+        assertEquals(null, engine(locked))
+        for ((backend, zip) in listOf(SimulatorBackends.SIMULATOR to apksims, "apksim" to locked)) {
+          val refused = assertIs<SimulatorSessions.Started.Invalid>(resumed(backend, zip))
+          assertEquals("simulator_handoff_refused", refused.code)
+        }
+      }
+
       test("a session on another backend offers what that says it can do") {
         pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000))
         runtime.others = listOf(runtime.apksim)
@@ -224,7 +315,7 @@ val SimulatorSessionsTest by testSuite {
         assertTrue("location" in sent, "$sent")
         assertFalse("fontScale" in sent, "$sent")
         assertTrue(s.readsLogs, "a member reads their app's log on any backend")
-        // Its picture and its times are not the simulator's.
+        // Picked by name here, so its picture is not the app's; nor are its times the simulator's.
         now.addAndGet(3_000)
         pool.frame(s, SimulatorDevice.PHONE, force = true)
         assertEquals(emptyList(), shots)
@@ -247,6 +338,7 @@ val SimulatorSessionsTest by testSuite {
           sdk: Int? = null,
           backend: String? = null,
           keepAs: String? = null,
+          deferred: Set<SimulatorDevice> = emptySet(),
         ): String? {
           val setups =
             sdk?.let { mapOf(SimulatorDevice.PHONE to SimulatorDeviceSetup(sdk = it)) }.orEmpty()
@@ -258,6 +350,7 @@ val SimulatorSessionsTest by testSuite {
               Tier.VIEWER,
               "github:1",
               setups = setups,
+              deferred = deferred,
               backend = backend,
               keepAs = keepAs,
             )
@@ -277,12 +370,20 @@ val SimulatorSessionsTest by testSuite {
         assertEquals(null, engine(backend = SimulatorBackends.SIMULATOR), "asked for by name")
         assertEquals(null, engine(SimulatorMode.PAIRED))
         assertEquals(null, engine(SimulatorMode.WATCH))
+        runtime.others = listOf(runtime.apksim.copy(devices = listOf("phone", "watch")))
+        assertEquals(null, engine(SimulatorMode.PAIRED), "each, but not the two together")
+        runtime.others = listOf(runtime.others.single().copy(pairs = true))
+        assertEquals("apksim", engine(SimulatorMode.PAIRED))
+        assertEquals(
+          "apksim",
+          engine(SimulatorMode.PAIRED, deferred = setOf(SimulatorDevice.WATCH)),
+        )
         assertEquals(null, engine(sdk = 36))
         assertEquals(null, engine(keepAs = "github:1"))
         val config = registry.get("demo")!!.config
         val embed = SimulatorEmbedPolicy(enabled = true, origins = listOf("https://example.com"))
         registry.putConfig("demo", config.copy(embed = embed))
-        assertEquals(null, engine(kind = Kind.EMBED))
+        assertEquals("apksim", engine(kind = Kind.EMBED))
         registry.putConfig("demo", config.copy(network = "wifi", httpProxy = "mock:1080"))
         assertEquals(null, engine())
         val fixture = JsonObject(mapOf("battery" to JsonObject(mapOf("level" to JsonPrimitive(5)))))
@@ -293,6 +394,69 @@ val SimulatorSessionsTest by testSuite {
         registry.putConfig("demo", config)
         runtime.others = listOf(runtime.apksim.copy(unavailable = "no Android CLI"))
         assertEquals(null, engine())
+      }
+
+      test("an app's fixture is apksim's to set up, unless it lacks something of it") {
+        defaultBackend = AppSimulatorAglose.ID
+        pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000, maxPerOwner = 20))
+        runtime.levels = listOf(37)
+        runtime.others = listOf(runtime.apksim.copy(id = AppSimulatorAglose.ID))
+        val config = registry.get("demo")!!.config
+        fun engine(fixture: String): String? {
+          val json = Json.parseToJsonElement(fixture) as JsonObject
+          registry.putConfig("demo", config.copy(fixture = json))
+          val started = pool.start("demo", SimulatorMode.PHONE, Kind.PAGE, Tier.VIEWER, "github:1")
+          val session = assertIs<SimulatorSessions.Started.Ok>(started, "$started").session
+          pool.close(session.id)
+          return session.backend
+        }
+        assertEquals(AppSimulatorAglose.ID, engine("""{"battery":{"level":5}}"""))
+        assertEquals(
+          AppSimulatorAglose.ID,
+          engine("""{"genai":{"status":"available","rules":[{"match":"hi","reply":"hello"}]}}"""),
+        )
+        assertEquals(
+          AppSimulatorAglose.ID,
+          engine("""{"bluetooth":{"op":"connect","address":"00:11:22:33:44:55"}}"""),
+        )
+        assertEquals(
+          null,
+          engine("""{"bluetooth":{"op":"advertise","address":"00:11:22:33:44:55"}}"""),
+          "a BLE peripheral",
+        )
+        assertEquals(null, engine("""{"location":{"lat":1,"lng":2,"accuracy":3}}"""))
+      }
+
+      test("a watch face without code and a square watch go where they can be shown") {
+        defaultBackend = AppSimulatorAglose.ID
+        pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000, maxPerOwner = 20))
+        val apksim = runtime.apksim.copy(id = AppSimulatorAglose.ID, devices = listOf("watch"))
+        runtime.others = listOf(apksim)
+        fun engine(app: String, display: String? = null): String? {
+          val started =
+            pool.start(
+              app,
+              SimulatorMode.WATCH,
+              Kind.PAGE,
+              Tier.VIEWER,
+              "github:1",
+              setups = mapOf(SimulatorDevice.WATCH to SimulatorDeviceSetup(display)),
+            )
+          val session = assertIs<SimulatorSessions.Started.Ok>(started, "$started").session
+          pool.close(session.id)
+          return session.backend
+        }
+        assertEquals(AppSimulatorAglose.ID, engine("demo"))
+        assertEquals(AppSimulatorAglose.ID, engine("demo", "watch-small"))
+        assertEquals(null, engine("demo", "watch-square"), "apksim's watches are round")
+
+        registry.putConfig("face", SimulatorAppConfig())
+        val face =
+          SimulatorFixtures.apk("com.example.face", true, false, listOf("res/raw/watchface.xml"))
+        registry.installApk("face", SimulatorDevice.WATCH, face)
+        assertEquals(null, engine("face"))
+        runtime.others = listOf(apksim.copy(formatFaces = true))
+        assertEquals(AppSimulatorAglose.ID, engine("face"))
       }
 
       test("an app names its own backend where the server names none") {
@@ -308,6 +472,29 @@ val SimulatorSessionsTest by testSuite {
         assertTrue("backend must be" in SimulatorAppConfig(backend = "none").problem()!!)
       }
 
+      test("the app's picture is of what a start gives by default") {
+        defaultBackend = "apksim"
+        pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000, maxPerOwner = 20))
+        runtime.others = listOf(runtime.apksim)
+        val shots = mutableListOf<String?>()
+        pool.onStartupFrame = { session, _ -> shots += session.backend }
+        fun shotOf(backend: String?) {
+          val s = assertIs<SimulatorSessions.Started.Ok>(startOn(backend)).session
+          boot(s)
+          now.addAndGet(3_000)
+          pool.frame(s, SimulatorDevice.PHONE, force = true)
+          pool.close(s.id)
+        }
+        shotOf(null)
+        assertEquals(listOf<String?>("apksim"), shots)
+        shotOf(SimulatorBackends.SIMULATOR)
+        assertEquals(1, shots.size, "the simulator, picked by name, is not what others get")
+        // What the default cannot run is the simulator's, picture and all.
+        runtime.others = listOf(runtime.apksim.copy(unavailable = "no Android CLI"))
+        shotOf(null)
+        assertEquals(listOf("apksim", null), shots)
+      }
+
       test("a backend is refused what it cannot run") {
         pool(SimulatorSessions.Capacity(memoryBudgetMb = 100_000))
         fun code(started: SimulatorSessions.Started) =
@@ -317,7 +504,6 @@ val SimulatorSessionsTest by testSuite {
         assertEquals("simulator_backend_invalid", code(startOn("other")))
         assertEquals("simulator_backend_invalid", code(startOn("apksim", SimulatorMode.PAIRED)))
         assertEquals("simulator_backend_invalid", code(startOn("apksim", SimulatorMode.WATCH)))
-        assertEquals("simulator_backend_invalid", code(startOn("apksim", kind = Kind.EMBED)))
         val sdk36 = mapOf(SimulatorDevice.PHONE to SimulatorDeviceSetup(sdk = 36))
         assertEquals("simulator_backend_invalid", code(startOn("apksim", setups = sdk36)))
         runtime.others = listOf(runtime.apksim.copy(unavailable = "no Android CLI"))
@@ -1841,8 +2027,21 @@ private class SimulatorSessionsFixture {
     )
   }
 
-  fun exports(data: String) {
-    val zip = java.util.Base64.getEncoder().encodeToString(data.toByteArray())
+  fun archive(vararg files: Pair<String, String>): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(out).use { zip ->
+      for ((name, text) in files) {
+        zip.putNextEntry(java.util.zip.ZipEntry(name))
+        zip.write(text.toByteArray())
+      }
+    }
+    return out.toByteArray()
+  }
+
+  fun exports(data: String) = exports(data.toByteArray())
+
+  fun exports(data: ByteArray) {
+    val zip = java.util.Base64.getEncoder().encodeToString(data)
     runtime.answers["exportData"] =
       kotlinx.serialization.json.JsonObject(mapOf("zip" to JsonPrimitive(zip)))
   }
@@ -1891,7 +2090,7 @@ private class SimulatorSessionsFixture {
   }
 
   fun startOn(
-    backend: String,
+    backend: String?,
     mode: SimulatorMode = SimulatorMode.PHONE,
     kind: Kind = Kind.PAGE,
     setups: Map<SimulatorDevice, SimulatorDeviceSetup> = emptyMap(),

@@ -271,26 +271,34 @@ path to the operator's own copy, pulled from a Wear OS emulator (`android-simula
 pull --from-adb`). The runtime is the app, converted and cached in the face's place; the face is
 installed beside it and set as the watch face, over the watch's system UI, as `android-simulator
 --dwf-runtime <apk> face.apk` runs it. The runtime is proprietary: it is never downloaded, and an
-upload never supplies it. Without one, a face runs as it is.
+upload never supplies it. Without one, a face runs as it is. A session on `aglose` is given the same
+runtime (`--backend aglose --dwf-runtime <apk>`); without one, a face stays on this simulator.
+
+![Six faces in the Watch Face Format on apksim](design/evidence/apksim-format-faces/faces.png)
 
 ## Other backends
 
-A session can run on another engine than this simulator. The app's page then has a menu for it, a
-session's start takes `"backend": "<id>"`, and `/status.json` lists each under `backends` with why it
+A session can run on another engine than this simulator. The app's page then has an Engine menu
+(apksim, android-simulator, Android CLI), and names the engine while a session runs; a session's start takes `"backend": "<id>"`, and `/status.json` lists each under `backends` with why it
 is unavailable, if it is. The session's lane names the `commands` that the backend answers, its
-`limits` and what is `missing`; the page hides the rest. Such a session is one app on one device. It
-cannot be embedded or paired, takes no API level, skips fixture steps that the backend has no command
-for, and ends where another would hibernate.
+`limits` and what is `missing`; the page hides the rest. Such a session is one app on one device,
+or on `aglose` a phone and a watch, paired. It takes no API level, and skips fixture steps that the backend has no command
+for. On `aglose` it sleeps, [keeps its data](#app-data-kept-between-sessions) and moves to the desktop app and back as
+one of this simulator does; on any other backend it ends where another would hibernate.
 
 **The default.** A start that names no `backend` runs on this simulator, unless the app's config names
 another (`"backend": "aglose"`, in a project's config too) or, for the apps that name none,
 `SIM_DEFAULT_BACKEND` does. Such a session still runs on this simulator where the default cannot run
-it, or would leave out something the app was set up with: an embed, a phone and watch pair, a device
-started later, a handoff, an adb device, kept app data, another API level, a device it cannot be, a
-`fixture` or `responders`, `httpProxy` or `proxyCaPem`, a face without code, an app with no
-activity to start, or a backend that is unavailable. `sim-web` logs which and why, and the start's answer names the `backend` that runs. `"backend":
-"simulator"` asks for this simulator, in a start or in an app's config. With a default set, the page has
-no menu for it unless `?backend=` is in the URL.
+it, or would leave out something the app was set up with: an adb device, app data (kept, or of a handoff) that this
+simulator stored with keys in its keystore, which only it can read, another API level, a device it cannot be, a
+`fixture` with a command or an argument that apksim lacks (`bluetooth` with a BLE peripheral), `responders` other than
+those that answer serial Bluetooth sockets (`rfcomm` events) with such commands, `httpProxy` or
+`proxyCaPem`, a square watch (apksim's are round), a face without code where there is no
+[runtime for it](#watch-face-format-faces), an app (either one of a pair) with no activity to start, or a backend that is unavailable.
+`sim-web` logs which and why, and the start's answer names the `backend` that runs. `"backend":
+"simulator"` asks for this simulator, in a start or in an app's config. With a default set, the page's
+menu starts on Automatic, which is a start that names none; `?backend=<id>` in the URL chooses for it.
+The index page's picture of an app is of the backend that such a start gives, never of one picked by name.
 
 **Its network** is this simulator's: none, or the hosts of [`allowHosts`, and those asked
 about](#security-model) through the jail's `SandboxProxy`, at ports 80 and 443. The bridge listens on a loopback
@@ -312,6 +320,10 @@ of apps; the others have neither, so an app that Back leaves opens again there. 
 [video](#the-session-protocol) as well: the same scroll of `samples/adaptive` as measured there sent 0.8 MB, 1.3 KB
 for a moving frame, where JPEG sent 12.5 MB, 108 KB each. Its wheel and trackpad scroll up and down
 only, and a pinch ends for both fingers when the first is lifted. A square watch does not start.
+
+A pair is two of them, each in its own jail, with apksim's own Wearable Data Layer between the two apps: data items,
+messages, capabilities, channels and "open on phone". They meet on a Unix socket in a directory that the two jails
+share, so a watch started later joins its phone. There are no `datalayer` events and no `dataLayer` command.
 
 The [self-hosting image](SELF_HOSTING.md#the-web-service) has one and offers it. The guest image of
 each release (`sim-guest-<version>.qcow2`) has one at `/opt/apksim`, which its deployment offers by
@@ -509,7 +521,7 @@ It can hold the person's sign-ins, so:
 - **It is one account's.** It is filed under GitHub's number for the account, not the login, which
   can change hands; on a server with a shared sign-in token, under the browser. Nobody else's session
   is given it, the operator's included. Guests, embeds, adb sessions, PR builds and
-  [other backends](#other-backends) keep none, and a sign-in from before the number was recorded has
+  [other backends](#other-backends) than `aglose` keep none, and a sign-in from before the number was recorded has
   to be made again (`403 simulator_keep_refused`).
 - **It is one signer's.** `sim-web` gives it to the same APK, or to one of the same package whose
   signature it has verified and whose certificates are the same, for every device of the session. Any
@@ -522,6 +534,11 @@ It can hold the person's sign-ins, so:
   `SIM_KEEP_DATA_MB` (1024) in all, the least recently used first; and at once when the person
   presses **Forget**, which also stops a session still running from keeping any.
   `SIM_KEEP_DATA_DAYS=0` turns the feature off and deletes what was kept.
+
+**Between engines.** What this simulator kept, a session on `aglose` starts from too, without its
+keystore keys and permissions. If there are keys in it, the session that would have run on `aglose`
+as the default runs on this simulator, and one that names `aglose` is refused that data and says
+so. What `aglose` kept, only `aglose` reads.
 
 There is one copy per account and app: a new session that keeps data ends the account's other one,
 and waits for it to leave its data. Data that could not be read, put back or stored leaves what was
@@ -732,6 +749,11 @@ phone sessions, or 4–7 pairs, *at once*; CPU allows ~20 actively viewed phones
 hibernation, many more can be *open*: the budget bounds the running ones, and an idle tab costs a
 hibernated session's bookkeeping until touched. A popular public instance should size memory for its
 concurrently *active* users and let hibernation absorb the rest, at the cost of a ~6–9 s wake.
+
+**The App version menu** has an app's latest release and the newest build of each pull request and
+branch (and variant); its "More builds" adds the older ones the service keeps. An imported release's tag
+(`sim-<app>-<date>-<commit>-<setup>`) is shown as its day and commit, with the tag on hover. Nothing chosen
+starts the latest release.
 
 **Pull request builds** stay off the index: each is offered in its app's version menu, under
 "Pull requests", to whoever may list it. A build belongs to the apps of its repository that install

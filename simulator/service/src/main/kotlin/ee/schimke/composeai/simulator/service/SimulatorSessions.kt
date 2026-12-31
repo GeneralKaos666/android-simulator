@@ -1,5 +1,6 @@
 package ee.schimke.composeai.simulator.service
 
+import ee.schimke.composeai.simulator.launch.AppDataArchive
 import java.io.File
 import java.nio.channels.SocketChannel
 import java.security.MessageDigest
@@ -183,6 +184,15 @@ class SimulatorSessions(
      * ([SimulatorKeptData]); null for a session that keeps none.
      */
     internal val keepAs: String? = null,
+    /**
+     * Whether it runs on what a start that names no backend gets: its first screen is then the
+     * app's picture ([onStartupFrame]).
+     */
+    internal val usualBackend: Boolean = true,
+    /**
+     * Whether its [backend] hands out the app's data and screen ([SimulatorBackendV1.restores]).
+     */
+    private val restores: Boolean = true,
   ) {
     /** Whether its app data is still to be kept: not once told to forget, or refused what was. */
     @Volatile internal var keeping: Boolean = keepAs != null
@@ -210,11 +220,17 @@ class SimulatorSessions(
     /**
      * A launch its owner can come back to: a signed-in page's, not an anonymous embed's. Idle or
      * abandoned, it is hibernated rather than ended, and its page's `?launch=` URL wakes it. Not an
-     * adb device: what adb installed and pushed would not come back. Nor one on another [backend],
-     * which has no saved state to come back to.
+     * adb device: what adb installed and pushed would not come back. Nor one on a [backend] that
+     * has no saved state to come back to.
      */
     val resumable: Boolean
-      get() = owned && launch.backend == null
+      get() = owned && sleeps
+
+    /**
+     * Whether it can be hibernated: not a guest's, whose place it would hold, nor an adb device.
+     */
+    internal val sleeps: Boolean
+      get() = !guest && !launch.adb && restores
 
     /** A signed-in member's own session on the service's page, and no adb device. */
     private val owned: Boolean
@@ -538,7 +554,7 @@ class SimulatorSessions(
     backend: String? = null,
   ): Long =
     estimates[estimateKey(appId, mode, adb, backend)]?.toLong()
-      ?: BACKEND_ESTIMATE_MB.takeIf { backend != null }
+      ?: (BACKEND_ESTIMATE_MB * mode.devices.size).takeIf { backend != null }
       ?: (DEFAULT_ESTIMATE_MB.getValue(mode) + if (adb) ADB_ESTIMATE_MB else 0)
 
   /** An adb device is its simulator and `android-simulator` beside it, so it is learned apart. */
@@ -592,14 +608,15 @@ class SimulatorSessions(
 
   /**
    * Why a session on [backend] cannot be [mode] with [setups], or null when it can (always, with
-   * none): one device it can be, from the page, at its own API level, started at once and afresh.
+   * none): one device it can be, or a pair where it has those, at its own API level.
    */
   private fun refusedBackend(
     backend: String?,
     mode: SimulatorMode,
-    kind: Kind,
     setups: Map<SimulatorDevice, SimulatorDeviceSetup>,
-    afresh: Boolean,
+    adb: Boolean = false,
+    /** Whether it starts from app data, or leaves its own for the next. */
+    restores: Boolean = false,
   ): Started? {
     if (backend == null) return null
     fun invalid(reason: String) = Started.Invalid(422, "simulator_backend_invalid", reason)
@@ -611,21 +628,26 @@ class SimulatorSessions(
       return Started.Unavailable("simulator_backend_unavailable", "$backend cannot run here: $it")
     }
     val sdk = setups.values.firstNotNullOfOrNull { it.sdk }
+    val undrawn =
+      setups.values.firstNotNullOfOrNull { setup ->
+        SimulatorDeviceProfile.of(setup.profile)?.takeIf { SimulatorBackends.lacks(backend, it) }
+      }
     return when {
-      kind != Kind.PAGE -> invalid("an embedded session runs on the simulator only")
-      mode.devices.size != 1 || !afresh ->
-        invalid("a session on $backend is one device, started afresh")
-      mode.devices.single().id !in chosen.devices ->
+      adb -> invalid("an adb device runs on the simulator only")
+      restores && !chosen.restores -> invalid("a session on $backend starts afresh")
+      mode.devices.size != 1 && !chosen.pairs -> invalid("a session on $backend is one device")
+      mode.devices.any { it.id !in chosen.devices } ->
         invalid("$backend is one of ${chosen.devices}, not ${mode.id}")
+      undrawn != null -> invalid("$backend has no such display: ${undrawn.label}")
       sdk != null && sdk != chosen.sdk -> invalid("$backend runs API level ${chosen.sdk} only")
       else -> null
     }
   }
 
   /**
-   * Whether a session that names no backend may run on another than the simulator: the page then
-   * offers no choice of its own ([simulatorViewerBody]). [build] is the default of the project
-   * whose build the page is for ([SimulatorProjectConfig.backend]).
+   * Whether a session that names no backend may run on another than the simulator: the page's
+   * engine menu then starts on "Automatic" ([simulatorViewerBody]). [build] is the default of the
+   * project whose build the page is for ([SimulatorProjectConfig.backend]).
    */
   fun choosesBackend(build: String? = null): Boolean =
     listOfNotNull(defaultBackend, build)
@@ -643,17 +665,17 @@ class SimulatorSessions(
     configured: String?,
     appId: String,
     mode: SimulatorMode,
-    kind: Kind,
     setups: Map<SimulatorDevice, SimulatorDeviceSetup>,
-    afresh: Boolean,
-    needsSimulator: () -> String?,
+    adb: Boolean = false,
+    restores: Boolean = false,
+    needsSimulator: (default: String) -> String?,
   ): String? {
     if (asked != null) return asked.takeIf { it != SimulatorBackends.SIMULATOR }
     val default =
       (configured ?: defaultBackend)?.takeIf { it != SimulatorBackends.SIMULATOR } ?: return null
     val why =
-      when (val refused = refusedBackend(default, mode, kind, setups, afresh)) {
-        null -> needsSimulator()
+      when (val refused = refusedBackend(default, mode, setups, adb, restores)) {
+        null -> needsSimulator(default)
         is Started.Invalid -> refused.reason
         is Started.Unavailable -> refused.reason
         else -> "$refused"
@@ -661,6 +683,26 @@ class SimulatorSessions(
     onLog("serve: simulator: $appId ${mode.id} runs on the simulator, not $default: $why")
     return null
   }
+
+  /**
+   * Whether a session that named nothing would run where one that asked for [asked] does. Not known
+   * of a default asked for by name, which runs even what [backendOf] would keep off it.
+   */
+  private fun isUsual(asked: String?, configured: String?): Boolean =
+    asked == null ||
+      asked == SimulatorBackends.SIMULATOR && (configured ?: defaultBackend ?: asked) == asked
+
+  /** Whether [backend], null for the simulator, has [SimulatorBackendV1.restores]. */
+  private fun restores(backend: String?): Boolean =
+    backend == null || runtime.backends().any { it.id == backend && it.restores }
+
+  /** Whether a session on [backend], null for the simulator, can start from data of [layout]. */
+  private fun readable(layout: AppDataArchive.Layout, backend: String?): Boolean =
+    when (layout) {
+      AppDataArchive.Layout.APKSIM -> backend != null
+      AppDataArchive.Layout.SIMULATOR -> true
+      AppDataArchive.Layout.SIMULATOR_WITH_KEYS -> backend == null
+    }
 
   fun start(
     appId: String,
@@ -722,8 +764,8 @@ class SimulatorSessions(
         kept == null -> return refused("this server keeps no app data")
         kind != Kind.PAGE || guest || adb ->
           return refused("app data is kept for a member's own session on the page")
-        backend != null && backend != SimulatorBackends.SIMULATOR ->
-          return refused("app data is kept on the simulator, not on $backend")
+        backend != null && backend != SimulatorBackends.SIMULATOR && !restores(backend) ->
+          return refused("a session on $backend keeps no app data")
       }
     }
     invalidDevices(mode, setups, deferred)?.let {
@@ -773,17 +815,29 @@ class SimulatorSessions(
         return Started.Unavailable("simulator_adb_unavailable", it)
       }
     }
-    val afresh = !adb && deferred.isEmpty() && resume.isEmpty()
+    val restores = resume.isNotEmpty() || keepAs != null
+    val handed = resume.values.mapNotNull { it.data }.map(AppDataArchive::layoutOf)
     val engine =
-      backendOf(backend, app.config.backend, appId, mode, kind, setups, afresh) {
+      backendOf(backend, app.config.backend, appId, mode, setups, adb, restores) { default ->
         when {
-          keepAs != null -> "its data is kept"
+          // Whose it is on another session's leaving may still change: [keptLaunch] looks again.
+          handed.any { !readable(it, default) } ||
+            keepAs != null &&
+              kept?.layouts(keepAs, appId, mode.devices).orEmpty().any { !readable(it, default) } ->
+            "its app data is encrypted with the simulator's keys"
           app.config.httpProxy != null || app.config.proxyCaPem != null -> "it has its own proxy"
-          else -> needsSimulator(fixture, responders, apks.values)
+          else -> needsSimulator(default, fixture, responders, apks.values)
         }
       }
-    refusedBackend(engine, mode, kind, setups, afresh)?.let {
+    refusedBackend(engine, mode, setups, adb, restores)?.let {
       return it
+    }
+    if (handed.any { !readable(it, engine) }) {
+      return Started.Invalid(
+        422,
+        "simulator_handoff_refused",
+        "the app data handed over is another engine's, which ${engine ?: "the simulator"} cannot read",
+      )
     }
     val needMb =
       maxOf(
@@ -865,6 +919,8 @@ class SimulatorSessions(
             version = release?.version ?: installed.firstNotNullOfOrNull { it.version },
             guest = guest,
             keepAs = keepAs,
+            usualBackend = isUsual(backend, app.config.backend),
+            restores = restores(engine),
           )
           .also {
             for ((device, h) in resume) {
@@ -945,10 +1001,10 @@ class SimulatorSessions(
       SimulatorRuntime.Availability.Ready -> Unit
     }
     val engine =
-      backendOf(backend, project.backend, appId, mode, Kind.PAGE, setups, deferred.isEmpty()) {
-        needsSimulator(fixture, responders, apks.values)
+      backendOf(backend, project.backend, appId, mode, setups) { default ->
+        needsSimulator(default, fixture, responders, apks.values)
       }
-    refusedBackend(engine, mode, Kind.PAGE, setups, deferred.isEmpty())?.let {
+    refusedBackend(engine, mode, setups)?.let {
       return it
     }
     val needMb = estimateMb(appId, mode, backend = engine)
@@ -1017,6 +1073,8 @@ class SimulatorSessions(
             version = build.shortSha(),
             guest = guest,
             startLink = startLink,
+            usualBackend = isUsual(backend, project.backend),
+            restores = restores(engine),
           )
           .also {
             sessions[it.id] = it
@@ -1030,21 +1088,30 @@ class SimulatorSessions(
   }
 
   /**
-   * Why an app set up like this is the simulator's where no backend was asked for: what another
+   * Why an app set up like this is the simulator's where no backend was asked for: what [default]
    * would leave out without a word.
    */
   private fun needsSimulator(
+    default: String,
     fixture: SimulatorFixture.Parsed.Ok,
     responders: SimulatorResponders.Engine?,
     apks: Collection<File>,
-  ): String? =
-    when {
-      fixture.launchState != null || fixture.steps.isNotEmpty() || responders != null ->
-        "it starts with a fixture"
-      apks.any(SimulatorAppRegistry::hasNoCode) -> "it is a watch face without code"
-      apks.all(SimulatorAppRegistry::hasNoScreen) -> "it has no activity to start"
+  ): String? {
+    val lacks =
+      fixture.commands().firstNotNullOfOrNull { (command, arguments) ->
+        SimulatorBackends.lacks(default, command, arguments)
+      }
+    val unanswered = responders?.lacks(default)
+    val (faces, others) = apks.partition(SimulatorAppRegistry::hasNoCode)
+    val showsFaces = runtime.backends().any { it.id == default && it.formatFaces }
+    return when {
+      lacks != null -> "its fixture sets $lacks"
+      unanswered != null -> "its responders need $unanswered"
+      faces.isNotEmpty() && !showsFaces -> "it is a watch face without code"
+      others.any(SimulatorAppRegistry::hasNoScreen) -> "it has no activity to start"
       else -> null
     }
+  }
 
   /** Sessions one owner may hold: a guest one. */
   private fun perOwner(guest: Boolean): Int = if (guest) 1 else capacity.maxPerOwner
@@ -1330,6 +1397,15 @@ class SimulatorSessions(
         session.launch
       }
       is SimulatorKeptData.Opened.Data -> {
+        if (opened.zips.values.any { !readable(AppDataArchive.layoutOf(it), session.backend) }) {
+          stopKeeping(
+            session,
+            SimulatorKeptStateV1.REFUSED,
+            "the app data kept was saved on another engine, whose data this one cannot read, so " +
+              "this session started without it and will not replace it",
+          )
+          return session.launch
+        }
         if (first) {
           session.kept = SimulatorKeptStateV1(SimulatorKeptStateV1.RESTORED, opened.savedAtMillis)
         }
@@ -1934,6 +2010,8 @@ class SimulatorSessions(
       invalidDevices(session.mode, mapOf(device to it), emptySet())?.let { invalid ->
         return invalid.reason
       }
+      val refused = refusedBackend(session.backend, session.mode, mapOf(device to it))
+      if (refused is Started.Invalid) return refused.reason
     }
     if (!wake(session)) {
       return if (session.stage == SimulatorStage.QUEUED || session.stage.booting)
@@ -2123,12 +2201,9 @@ class SimulatorSessions(
    */
   fun hibernate(session: Session, evenIfShown: Boolean = false): Boolean {
     // A guest's session is never kept asleep: it ends, and gives up its guest place. Nor is an adb
-    // device: what adb installed, pushed and left running is not saved. Nor another backend's.
-    if (
-      (session.guest || session.adb || session.backend != null) &&
-        session.stage == SimulatorStage.PAUSED &&
-        session.inFlight.get() == 0
-    ) {
+    // device: what adb installed, pushed and left running is not saved. Nor one on a backend that
+    // hands out no state.
+    if (!session.sleeps && session.stage == SimulatorStage.PAUSED && session.inFlight.get() == 0) {
       close(
         session.id,
         "${if (session.guest) "a guest's" else if (session.adb) "an adb device's" else "a ${session.backend}"} paused session ends rather than sleeping",
@@ -2687,8 +2762,8 @@ class SimulatorSessions(
 
   private fun offerStartup(session: Session, frame: Frame) {
     val callback = onStartupFrame ?: return
-    // The app's picture is the simulator's, which is what a start gives by default.
-    if (session.backend != null) return
+    // The app's picture is of what a start gives by default, not of a backend picked for a look.
+    if (!session.usualBackend) return
     val liveAt = session.firstLiveAtMillis ?: return
     val since = clock() - liveAt
     if (since < STARTUP_SETTLE_MILLIS || since > STARTUP_WINDOW_MILLIS) return
@@ -2997,8 +3072,9 @@ class SimulatorSessions(
     private const val ADB_ESTIMATE_MB = 400L
 
     /**
-     * What a session on another backend is charged before it is measured, MB: apksim's engine took
-     * about 270 for a small app, the CLI starting it 90 and the bridge to it about 100.
+     * What each device of a session on another backend is charged before it is measured, MB:
+     * apksim's engine took about 270 for a small app, the CLI starting it 90 and the bridge to it
+     * about 100.
      */
     private const val BACKEND_ESTIMATE_MB = 600L
 

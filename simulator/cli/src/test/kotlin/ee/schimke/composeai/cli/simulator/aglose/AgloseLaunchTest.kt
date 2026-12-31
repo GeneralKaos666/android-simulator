@@ -26,6 +26,14 @@ val AgloseLaunchTest by testSuite {
         assertIs<AgloseLaunch.Refused>(of(*args, "--sdk", "36"))
       }
 
+      test("a pair's socket is for apksim's own Data Layer") {
+        val args = arrayOf("a.apk", "--control", "stdio", "--peer")
+        val made = assertIs<AgloseLaunch.Aglose>(of(*args, "listen:/s/dl", "--backend", "aglose"))
+        assertContains(made.bridgeArgs.windowed(2), listOf("--peer", "listen:/s/dl"))
+        assertIs<AgloseLaunch.Refused>(of(*args, "/s/dl", "--backend", "aglose"))
+        assertIs<AgloseLaunch.Refused>(of(*args, "listen:/s/dl", "--backend", "robolectric"))
+      }
+
       test("a project's APK is built when none is given, and the bridge gets the project") {
         val apk = File("built.apk")
         val project = arrayOf("--project", "dir", "--module=wear", "--gradle-arg", "--offline")
@@ -126,6 +134,17 @@ val AgloseLaunchTest by testSuite {
         }
       }
 
+      test("Firebase Auth is on the simulator's emulator unless the launch says otherwise") {
+        val off = listOf(AgloseBridge.PLUGIN_OPTION, "firebase-auth.on=false")
+        fun options(vararg args: String) = AgloseFirebase.options(bridge("a.apk", *args))
+        assertEquals(emptyList(), options())
+        assertEquals(off, options("--firebase-live"))
+        assertEquals(off, options("--firebase-emulator", "auth=none"))
+        assertEquals(emptyList(), options("--firebase-live", "--firebase-emulator=auth=builtin"))
+        val suite = of("a.apk", "--firebase-emulator", "firestore", "--backend", "aglose")
+        assertContains(assertIs<AgloseLaunch.Refused>(suite).message, "not firestore")
+      }
+
       test("a scenario's runner gets the bridge with no window, and its own options stay with it") {
         val runner =
           arrayOf(
@@ -175,7 +194,7 @@ val AgloseLaunchTest by testSuite {
         assertEquals(AgloseLaunch.Simulator(), of("a.apk", "--desktop"))
         assertContains(
           note(of("a.apk", "--pair", "w.apk", "--backend", "watch=apksim")),
-          "no --pair",
+          "one device, not watch=apksim",
         )
         assertContains(note(of("a.apk", installed = "no network")), "no network")
         assertContains(note(of("a.apk", scenario = "it uses `pcap`")), "`pcap`")
@@ -560,10 +579,34 @@ val AgloseLaunchTest by testSuite {
         assertTrue("--car" in bridge("a.apk", form = ApkFormFactor.CAR, traits = cars))
       }
 
+      test("a phone and its watch each have their own options") {
+        val args =
+          arrayOf("a.apk", "--pair", "w.apk", "--control", "stdio", "--launcher") +
+            arrayOf("--network", "cellular", "--qualifiers", "w360dp-h640dp-xhdpi") +
+            arrayOf("--pair-qualifiers", "w192dp-h192dp-round-watch-xhdpi", "--font-scale", "1.3")
+        val pair = assertIs<AgloseLaunch.Paired>(of(*args))
+        assertEquals("a.apk", pair.phone.first())
+        assertEquals("w.apk", pair.watch.first())
+        for (both in listOf(pair.phone, pair.watch)) {
+          assertTrue(both.containsAll(listOf("--launcher", "--font-scale", "1.3")), "$both")
+          assertTrue("--pair" !in both && "w.apk" !in both.drop(1), "$both")
+        }
+        assertTrue("360x640@2.0" in pair.phone && "192x192@2.0" in pair.watch, "$pair")
+        assertTrue(pair.watch.containsAll(listOf("--device-kind", "watch")), "$pair")
+        assertTrue("--cellular" in pair.phone && "--cellular" !in pair.watch, "$pair")
+        val offline =
+          assertIs<AgloseLaunch.Paired>(of(*args.take(5).toTypedArray(), "--network=offline"))
+        assertTrue("--wifi" in offline.phone && "--wifi" in offline.watch, "$offline")
+        val older = assertIs<AgloseLaunch.Simulator>(of(*args, pairs = false))
+        assertContains(older.note!!, "no Wearable Data Layer")
+      }
+
       test("the flag refuses what apksim cannot do, by name") {
         fun refused(vararg args: String, form: ApkFormFactor = ApkFormFactor.PHONE) =
           assertIs<AgloseLaunch.Refused>(of(*args, "--backend", "aglose", form = form)).message
-        assertContains(refused("a.apk", "--pair", "w.apk"), "--pair")
+        for (one in listOf("--scenario", "--project", "--from-snapshot", "--install", "--apps")) {
+          assertContains(refused("a.apk", "--pair", "w.apk", one, "x"), "no $one with --pair")
+        }
         assertContains(refused("a.apk", "--sdk", "36"), "API 37, not 36")
         assertContains(refused("a.apk", "b.apk"), "one APK")
         assertContains(refused("a.simapp"), "a.simapp")
@@ -617,6 +660,7 @@ private class AgloseLaunchFixture {
     snapshot: File? = null,
     startsFromData: Boolean = true,
     severalApps: Boolean = true,
+    pairs: Boolean = true,
     installed: String? = null,
     scenario: String? = null,
     built: () -> File = { error("a build") },
@@ -640,6 +684,7 @@ private class AgloseLaunchFixture {
       snapshot = { name, _ -> snapshot ?: error("no snapshot by the name $name") },
       startsFromData = { startsFromData },
       severalApps = { severalApps },
+      pairs = { pairs },
       install = { installed },
       scenario = { scenario },
       build = {

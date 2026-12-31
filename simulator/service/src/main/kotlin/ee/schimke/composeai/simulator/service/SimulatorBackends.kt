@@ -19,10 +19,19 @@ data class SimulatorBackendV1(
   val label: String,
   /** One line for whoever chooses it: what it is, and what it lacks. */
   val summary: String,
-  /** The devices it can be ([SimulatorDevice.id]), one a session. */
+  /** The devices it can be ([SimulatorDevice.id]), one a session but for [pairs]. */
   val devices: List<String>,
   /** The one API level it runs. */
   val sdk: Int,
+  /** Whether a session of it can also be a phone and a watch, paired. */
+  val pairs: Boolean = false,
+  /**
+   * Whether a session of it hands out its app's data and screen, and starts from such: what kept
+   * data, a session that sleeps and a handoff need. The others start afresh.
+   */
+  val restores: Boolean = false,
+  /** Whether it shows a watch face without code of its own, in the Watch Face Format. */
+  val formatFaces: Boolean = false,
   /** Why it cannot run here now, in a few words; null when it can. */
   val unavailable: String? = null,
 )
@@ -34,6 +43,21 @@ object SimulatorBackends {
 
   /** What a default may name. Whether it can run here is for each start to find out. */
   val DEFAULTS = listOf(SIMULATOR, AppSimulatorAglose.ID, AppSimulatorApksim.ID)
+
+  /** What [backend] lacks to set a device up with [command], or null when it has it all. */
+  fun lacks(backend: String, command: String, arguments: JsonObject): String? =
+    when (backend) {
+      AppSimulatorAglose.ID -> AppSimulatorAglose.lacks(command, arguments)
+      else -> "`$command`"
+    }
+
+  /** Whether [backend] cannot be [display]: every watch of apksim's is round. */
+  fun lacks(backend: String, display: SimulatorDeviceProfile): Boolean =
+    backend == AppSimulatorAglose.ID && display.device == SimulatorDevice.WATCH && !display.round
+
+  /** The events of [SimulatorResponders.EVENTS] that [backend] sends. */
+  fun events(backend: String): Set<String> =
+    if (backend == AppSimulatorAglose.ID) setOf("rfcomm") else emptySet()
 }
 
 /**

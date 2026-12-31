@@ -93,7 +93,7 @@ internal fun findSimulatorOptionError(args: List<String>): String? {
   return null
 }
 
-private val LAUNCH_VALUE_FLAGS: Set<String> =
+internal val LAUNCH_VALUE_FLAGS: Set<String> =
   setOf(
     "--additional-test-output-dir",
     "--allow-host",
@@ -153,6 +153,7 @@ private val LAUNCH_VALUE_FLAGS: Set<String> =
     "--network",
     "--network-replay",
     "--network-replay-miss",
+    "--peer",
     "--pair",
     "--pair-module",
     "--pair-qualifiers",

@@ -101,6 +101,16 @@ include(":simulator-apksim-plugin-app-data")
 
 project(":simulator-apksim-plugin-app-data").projectDir = file("simulator/apksim-plugins/app-data")
 
+include(":simulator-apksim-plugin-app-functions")
+
+project(":simulator-apksim-plugin-app-functions").projectDir =
+  file("simulator/apksim-plugins/app-functions")
+
+include(":simulator-apksim-plugin-firebase-auth")
+
+project(":simulator-apksim-plugin-firebase-auth").projectDir =
+  file("simulator/apksim-plugins/firebase-auth")
+
 include(":simulator-apksim-plugin-host")
 
 project(":simulator-apksim-plugin-host").projectDir = file("simulator/apksim-plugins/host")
@@ -373,6 +383,10 @@ include(":samples:multiprocess-libs")
 // An androidTest suite over the simulator's accessibility surface (UiAutomation's node tree,
 // UiAutomator, ATF), not part of the published simulator.
 include(":samples:accessibility")
+
+// An app that finds and calls App Functions of its own, which apksim's app-functions plugin is
+// checked with, not part of the published simulator.
+include(":samples:appfunctions")
 
 // A Compose app listing USB devices, and an androidTest suite that plugs them in mid-test through
 // `:simulator-device`'s SimulatorDevice rule, not part of the published simulator.

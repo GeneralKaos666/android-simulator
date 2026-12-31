@@ -7,6 +7,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 val AppSimulatorAgloseTest by testSuite {
   testFixture { AppSimulatorAgloseFixture() } closeWith
@@ -64,12 +67,85 @@ val AppSimulatorAgloseTest by testSuite {
         assertTrue(none.none { SimulatorJvm.PROPERTY_PROXY_SOCKET in it })
       }
 
-      test("one app on one device it can be") {
+      test("a session may be paused for as long as it takes") {
+        val command = command(AppSimulatorDevice.PHONE, null)
+        assertEquals("0", command[command.indexOf("--anr-timeout") + 1])
+      }
+
+      test("a device's state is there from the start") {
+        val command = command(AppSimulatorDevice.PHONE, null, state = File("/work/home/state.json"))
+        assertEquals("/work/home/state.json", command[command.indexOf("--state") + 1])
+        assertTrue("--state" !in command(AppSimulatorDevice.PHONE, null))
+      }
+
+      test("what it lacks to set a device up is known before there is one") {
+        fun lacks(command: String, vararg arguments: String) =
+          AppSimulatorAglose.lacks(command, JsonObject(arguments.associateWith { JsonNull }))
+        assertNull(lacks("battery", "level", "plugged"))
+        assertNull(lacks("genai", "status", "rules"))
+        // The app's own model server is not reached from here.
+        assertEquals("`endpoint` in `genai`", lacks("genai", "status", "endpoint"))
+        assertEquals("`gps`", lacks("gps", "op"))
+        fun bluetooth(op: String) =
+          AppSimulatorAglose.lacks("bluetooth", JsonObject(mapOf("op" to JsonPrimitive(op))))
+        assertNull(bluetooth("connect"))
+        assertEquals("`advertise` in `bluetooth`", bluetooth("advertise"), "a BLE peripheral")
+        fun network(vararg arguments: Pair<String, JsonPrimitive>) =
+          AppSimulatorAglose.lacks("network", JsonObject(mapOf(*arguments)))
+        assertNull(network("mode" to JsonPrimitive("cellular"), "kbps" to JsonPrimitive(100)))
+        assertEquals("`vpn` in `network`", network("mode" to JsonPrimitive("vpn")))
+        assertEquals(
+          "`kbps` of an offline `network`",
+          network("mode" to JsonPrimitive("offline"), "kbps" to JsonPrimitive(100)),
+        )
+      }
+
+      test("a watch face without code is given the runtime that draws it") {
+        val runtime = File("/opt/dwf/runtime.apk")
+        val command = command(AppSimulatorDevice.WATCH, null, dwfRuntime = runtime)
+        assertEquals(runtime.path, command[command.indexOf("--dwf-runtime") + 1])
+        assertTrue("--dwf-runtime" !in command(AppSimulatorDevice.WATCH, null))
+      }
+
+      test("a phone and its watch meet on a socket of the session's") {
+        val shared = File("/work/s")
+        val phone = AppSimulatorAglose.peer(AppSimulatorDevice.PHONE, shared)
+        assertEquals("listen:/work/s/dl.sock", phone)
+        assertEquals(
+          "connect:/work/s/dl.sock",
+          AppSimulatorAglose.peer(AppSimulatorDevice.WATCH, shared),
+        )
+        val command = command(AppSimulatorDevice.PHONE, null, peer = phone)
+        assertEquals(phone, command[command.indexOf("--peer") + 1])
+        assertTrue("--peer" !in command(AppSimulatorDevice.PHONE, null))
+        fun watch(network: String?) =
+          AppSimulatorAglose.network(
+            AppSimulatorLaunch(
+              mapOf(
+                AppSimulatorDevice.PHONE to File(root, "p.apk"),
+                AppSimulatorDevice.WATCH to File(root, "w.apk"),
+              ),
+              network = network,
+            ),
+            AppSimulatorDevice.WATCH,
+          )
+        assertEquals("wifi", watch("cellular"), "through its phone")
+        assertEquals("offline", watch("offline"))
+        assertNull(watch(null))
+      }
+
+      test("one app on one device it can be, or a phone and a watch") {
         val phone = AppSimulatorDevice.PHONE to File(root, "p.apk")
         val watch = AppSimulatorDevice.WATCH to File(root, "w.apk")
         val quest = AppSimulatorDevice.QUEST to File(root, "q.apk")
         assertFailsWith<IllegalArgumentException> {
-          AppSimulatorAglose.start(AppSimulatorLaunch(mapOf(phone, watch)), host(root))
+          AppSimulatorAglose.start(
+            AppSimulatorLaunch(mapOf(phone, AppSimulatorDevice.TV to File(root, "t.apk"))),
+            host(root),
+          )
+        }
+        assertFailsWith<IllegalStateException> {
+          AppSimulatorAglose.start(AppSimulatorLaunch(mapOf(phone, watch)), host(null))
         }
         assertFailsWith<IllegalArgumentException> {
           AppSimulatorAglose.start(AppSimulatorLaunch(mapOf(quest)), host(root))
@@ -101,6 +177,9 @@ private class AppSimulatorAgloseFixture {
     network: String? = null,
     proxySocket: String? = null,
     systemUi: Boolean = false,
+    state: File? = null,
+    peer: String? = null,
+    dwfRuntime: File? = null,
   ): List<String> =
     AppSimulatorAglose.command(
       java = File("/jdk/bin/java"),
@@ -114,6 +193,9 @@ private class AppSimulatorAgloseFixture {
       network = network,
       systemUi = systemUi,
       proxySocket = proxySocket,
+      state = state,
+      peer = peer,
+      dwfRuntime = dwfRuntime,
     )
 
   fun options(

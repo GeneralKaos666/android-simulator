@@ -243,14 +243,21 @@ What to know of the default:
 
 - `info` and `ready` have `"backend": "aglose"` on it, and no `backend` on Robolectric.
 - **A launch that apksim cannot run** goes to Robolectric, with a line on stderr that says why: another
-  API level than 37, several devices or `--pair`, `--instrument`, an option that is not in
+  API level than 37, several devices but a phone and [its watch](#a-paired-phone-and-watch), `--instrument`, an option that is not in
   the list below, a [scenario](#scenarios) with golden images, a step it lacks or a `waitFor: { screen: … }`,
   or a download that failed. `--backend aglose` refuses such a launch instead.
 - **A command that apksim lacks** fails and says so, with `--backend robolectric` as the way out. `ready`
   lists the ones it has. These are not there: `appSettings`, `appfunctions`, `assistant`, `bindService`,
-  `capture`, `controls`, `data`, `displayList`, `displays`, `downloads`, `inspector`,
+  `capture`, `data`, `displayList`, `displays`, `downloads`, `inspector`,
   `navigation`, `networkSecurity`, `palm`, `pcap`, `playServices`, `roles`, `serviceStubs`, `shortcut`,
   `shortcuts`, `speech`, `splash`, `split`, `tilt`, `unbindService`, `usb`, `webview`, `wifi`, `zoom`.
+- **The [control panels](#control-panels) are there with what apksim can do**: `controls` lists the
+  same panels as the simulator's own, less the controls that apksim has nothing for (a display name in
+  `gms-auth`, a map's tilt). `location` is on every device, `widgets` for an app that has some, `whs` on a
+  watch, `tv-remote`, `car`, `glasses` and `xr` on theirs, and one for each Google service that the Play
+  services plugin answers. Firebase, Health Connect, complications, watch faces, Wear widgets, other
+  plugins' and an app's own panels are not there. Once a client has listed them they are read every second, so a
+  value that changes in the app is an event up to a second later.
 - **The first launch downloads** apksim's build, about 420 MB (350 on a Mac), once for a machine and each version.
   `android-simulator aglose-bridge --install` does it ahead of time; a fresh CI runner needs it in its
   cache (`~/.cache/composeai/simulator/aglose-apksim`), as the [install action](TESTING.md) does.
@@ -308,12 +315,20 @@ launch's options, `restart`, `clearData`, `reload` and `update` are the whole de
 (when the last app in front is left, commands fail until `foreground`), and `split`, `--home`, snapshots and `--debug` are not
 there. The session ends with its first app.
 
-A `WebView` there shows web addresses, pages the app gives it as text and pages in its own files.
-Pages use the app's network and share its `CookieManager`'s cookies. `shouldInterceptRequest`, the
-headers of `loadUrl`, going back and JavaScript dialogs do not work yet, and `hierarchy` does not
-list what is on a page. On Linux a `WebView` takes a Chromium, Chrome or `chrome-headless-shell` on
-the `PATH`, in Playwright's folders or named in `APKSIM_CHROMIUM`; without one the app gets a
-stand-in that shows no page.
+A **`WebView`** there shows web addresses, pages the app gives it as text and pages in its own files, and
+`hierarchy` lists what is on them. Pages use the app's network and share its `CookieManager`'s
+cookies. WebKit draws them, not Chromium, so text can measure differently. JavaScript's `alert`,
+`confirm` and `prompt` are answered as if the user had dismissed them, and no dialog is shown.
+
+A Mac has WebKit. Linux needs WebKitGTK 4.1, `libXtst` and `Xvfb`, an X server that shows nothing;
+for H.264 video also GStreamer's FFmpeg plugin. On Debian 13 and Ubuntu 24.04:
+
+```sh
+sudo apt-get install libwebkit2gtk-4.1-0 libxtst6 xvfb gstreamer1.0-libav
+```
+
+The `.deb` recommends them, so `apt` installs them with it. Without them a page fails with
+`net::ERR_FAILED`, and the app's log names what is missing.
 
 Both halves come from [releases of our fork](https://github.com/yschimke/apksim/releases). The
 client is built in, pinned by the version catalog. apksim's own build (`AgloseInstall`; about
@@ -377,7 +392,10 @@ error here too.
   device shell, which has no pipes and fewer commands than ours), `battery` (`level`, `plugged` or `charging`, `powerSave`), `health`
   (`steps`, and on a watch `heartRate` and `stepGoal`), `weather` (on a watch; not `isDay` or the
   texts, and `hours` and `days` join those set before), `accel` (all of `x`, `y`, `z`), `bluetooth`
-  (`status`, `enable`, `disable`), `timezone`, `clipboard`, and `ambient` on a watch (not `op`, and
+  (`status`, `enable`, `disable`, and [audio](#network-wi-fi-and-bluetooth) and serial devices with
+  `connect`, `disconnect`, `remove`, `battery`, `rfcomm` and `rfcommClose`, with their events; no BLE
+  peripherals, discovery, `deviceClass` or `request`. After the end of a serial socket the app's read
+  throws, or is -1 for an app that targets Android 17), `timezone`, `clipboard`, and `ambient` on a watch (not `op`, and
   only for an app that uses ambient mode through the Wear shared library).
 - A watch's Health Services, `whs`: `status`, `exerciseUpdate`, `metrics`, `availability`
   (`HEART_RATE_BPM` or `LOCATION`), `autoPause`, `autoResume`, `endExercise` (the `AUTO_END_` reasons
@@ -481,8 +499,9 @@ error here too.
   the `message` is the app's, and `clear`; no names, tokens or errors to set), `passkeys` (`add` with `rpId`, `userId` and
   `userName`, and `clear`), `restoreCredential` (`state`, `clear`), `ads` (`adOutcome`, `errorCode`;
   no advertising id), `blockstore`
-  (`state`, `put` with a `value`, `clear`), `referrer` (its text) and `firebase` (`fcmSend` with
-  `data` and `notification`, `fcmToken`), `sms` (`from` and `body`, to Play services' SMS Retriever and
+  (`state`, `put` with a `value`, `clear`), `referrer` (its text) and `firebase` (`status`, `fcmSend` with
+  `data` and `notification`, `fcmToken`, `authListUsers`, and `authEmulator` for the simulator's own [Auth
+  emulator](#sign-in-with-google-into-firebase-auth)), `sms` (`from` and `body`, to Play services' SMS Retriever and
   User Consent only: with no app waiting there it is an error, as apksim delivers no text messages) and `gmsLocation` (`lat`
   and `lng`, `available`, `settingsEnabled`, `activity` with `confidence`, which stays until `clear`,
   and `geofence` with `transition`), and `pay` (as the simulator's,
@@ -2706,6 +2725,8 @@ does), with `params` as the parameter document (strings, numbers, booleans, obje
 one of them), and replies with the result document's properties (`androidAppfunctionsReturnValue`
 for androidx's) or the function's error; a function that answers later sends an `appFunction`
 event. It needs API 36 or later, where the platform type exists; the default level, 37, has it.
+On [apksim](#apksim-the-default-on-linux-and-macs) an app finds and calls its own functions, as an agent in it does;
+the command, and other apps' functions, are Robolectric's.
 
 The metadata is every XML asset whose root is `<appfunctions>`: androidx.appfunctions 1.0 names
 each service's file (`appFunctionXmlFileName`, which the service's `android.app.appfunctions.v2`
@@ -3258,8 +3279,9 @@ window, on this machine, shows them.
 
 How it hooks in. OkHttp 5's `RealCall.getResponseWithInterceptorChain` reads the client's network
 interceptors once per call; the sandbox's class loader rewrites that one read (the APK is not
-converted again) to ask the inspector, which hands back the app's own list while not recording
-and, while recording, that list with its interceptor last. The client the app sees is never
+converted again) to ask the inspector, which hands back that list with its interceptor after the
+app's own while recording, and always with one that only reports a
+[refused simulated sign-in](#refused-sign-in). The client the app sees is never
 changed: its `networkInterceptors()` and `newBuilder()` keep the app's list. The interceptor keeps
 to a network interceptor's contract (one `proceed`, the request untouched) and copies a response
 body as the app reads it, never ahead, so a stream (server-sent events, a long poll) flows as it
@@ -3884,9 +3906,10 @@ A prompt is answered by the first of these that is set up:
 | `tokenLimit` | the longest prompt, with its history and tools: 4000, ML Kit's documented limit. A longer one fails with `REQUEST_TOO_LARGE`. Tokens are estimated at four characters each |
 | `modelName` | what `getBaseModelName()` says |
 
-Not simulated: typed (structured) output, context caches, thinking, the `ListenableFuture` client,
-ML Kit's other GenAI APIs (summarization, proofreading and so on), and a release build whose
-shrinker renamed ML Kit's classes.
+Not simulated: typed (structured) output, context caches, thinking, and ML Kit's other GenAI APIs
+(summarization, proofreading and so on). On Robolectric also the `ListenableFuture` client, and a release
+build whose shrinker renamed ML Kit's classes: both work on [apksim](#apksim-the-default-on-linux-and-macs),
+where the model answers as AICore's service does.
 
 #### Map tiles
 
@@ -7282,6 +7305,14 @@ itself.
 
 ## A paired phone and watch
 
+On apksim, the default, `--pair <wear.apk>` runs the two apps in an apksim each, joined by the Wearable
+Data Layer of our build: data items, messages, requests, capabilities, channels and "open on phone".
+`--pair-qualifiers`, `"device":"watch"` and the prefixed log lines are as below. It lacks the
+`dataLayer` command and the `datalayer` events, and does not show the phone's notifications on the
+watch: `--backend robolectric` has them. `--project`, `--pair-module`, `--scenario`,
+`--from-snapshot`, `--install` and `--apps` with a pair run on Robolectric too. What follows is
+Robolectric's.
+
 `--pair <wear.apk>` runs a Wear OS APK in a second simulator (a round watch display,
 `--pair-qualifiers` to change it) and joins the two with a simulated Wearable Data Layer:
 with `--project <dir> --module :androidApp --pair-module :wearApp` (MCP: `pairModule`), one
@@ -8066,8 +8097,19 @@ emulation** for Firebase services that have no official emulator:
   Firebase control panel, turns it on in a running app (one that initialises Firebase itself,
   after `Application.onCreate()`, needs this) and `false` turns it off. Firebase's SDK has
   no way back from an emulator, so off leaves the app on it, refusing new sign-ins (an account
-  signed in stays so). As with the real emulator, nobody signs the tokens, so an app's own server
+  signed in stays so). The apksim backend has it too, with `authEmulator`, `authListUsers`, `--firebase-live` and
+  `--firebase-emulator auth=none` or `auth=builtin`; there the app stays signed in after a `restart`, and `auth=none` leaves it on the
+  real Firebase. As with the real emulator, nobody signs the tokens, so an app's own server
   that verifies them refuses them, however signed in the app looks.
+  <a id="refused-sign-in"></a>Logcat then has a `SimulatorSignIn` warning for each refusal, and the
+  [error report](design/SIMULATOR_ERRORS.md) an entry, with the server's own reason: Confetti says only "Error while adding bookmark".
+  It covers a 401 or 403 to a request whose `Authorization: Bearer` is a token of the simulator's
+  (Google's simulated account's too), sent with OkHttp 5 under its own names, whether or not the
+  network inspector records. It is said once the app has read the refusal or closed it, and quotes
+  what the app read. On the apksim backend it is any HTTP client's request with
+  an `Authorization` header, refused while the app is signed in with a simulated account: apksim redacts the header, so
+  that it was the simulated token is likely, not known. It comes from the network inspector, so not with
+  `--no-inspect-network`, and is in the simulator's own `logcat` and `errors`, not in `adb logcat`.
 
 ## Plugins
 
