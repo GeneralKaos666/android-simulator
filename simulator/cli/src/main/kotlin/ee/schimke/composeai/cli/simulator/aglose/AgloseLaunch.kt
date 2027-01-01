@@ -165,6 +165,7 @@ internal sealed interface AgloseLaunch {
       if (backend == LaunchTopology.ROBOLECTRIC) {
         val ours =
           listOf(AgloseBridge.RELAUNCH, AgloseBridge.PEER).firstOrNull { it in args }
+            ?: AgloseBridge.PROP.takeIf { args.flagValuesAll(it).isNotEmpty() }
             ?: return Simulator()
         return Refused("$ours is only for $FLAG $BACKEND")
       }
@@ -210,7 +211,11 @@ internal sealed interface AgloseLaunch {
         // Nor would the simulator have an APK to run.
         Refused(e.message!!)
       } catch (e: Unsupported) {
-        if (named.isNotEmpty() || AgloseBridge.RELAUNCH in args) {
+        // Robolectric would leave a property out, and the app would see another device than asked
+        // for.
+        val onlyHere =
+          AgloseBridge.RELAUNCH in args || args.flagValuesAll(AgloseBridge.PROP).isNotEmpty()
+        if (named.isNotEmpty() || onlyHere) {
           Refused("$FLAG $BACKEND: ${e.message}")
         } else if (e is NoApp && fromEnv == null) Simulator()
         else Simulator("runs on Robolectric, not apksim: ${e.message}")
@@ -369,6 +374,11 @@ internal sealed interface AgloseLaunch {
             }
           "--fingerprint" -> passed += listOf(AgloseBridge.BUILD, "FINGERPRINT=${value()}")
           "--model" -> passed += listOf(AgloseBridge.BUILD, "MODEL=${value()}")
+          AgloseBridge.PROP ->
+            value().let {
+              if (!PROPERTY.matches(it)) throw Unsupported("$flag takes NAME=VALUE, not $it")
+              passed += listOf(flag, it)
+            }
           "--debug" -> debug = true
           AgloseAudio.FLAG ->
             value().let {
@@ -766,6 +776,9 @@ internal sealed interface AgloseLaunch {
       "apksim takes a display's width and height together in --qualifiers"
     private val PEER = Regex("(listen|connect):/.+")
     private val PIXELS = Regex("[1-9]\\d*x[1-9]\\d*")
+
+    /** `ro.build.tags=release-keys`; a value may hold another `=`, or be empty. */
+    private val PROPERTY = Regex("[^=\\s]+=.*")
     private val PLACE = Regex("-?\\d+(\\.\\d+)?,-?\\d+(\\.\\d+)?")
 
     /**
